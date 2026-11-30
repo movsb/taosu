@@ -81,6 +81,8 @@ Session::Session(std::filesystem::path wubi, std::filesystem::path pinyin,
 Session::View Session::view() const {
 	View result;
 	result.mode = engine_.mode();
+	result.editing_phrase =
+		phase_ == Phase::EditingPhrase || phase_ == Phase::ChoosingReading;
 	result.deletion_allowed =
 		phase_ == Phase::Normal && !engine_.candidates().empty();
 	result.phrase = phrase_;

@@ -74,7 +74,14 @@ int main() {
 	CHECK(s.wants_event({Key::Text, 'a'}));
 	CHECK(!s.wants_event({Key::Text, '3'}));
 	CHECK(!s.wants_event({Key::Other}));
+	CHECK(!s.view().has_content());
+	type("aaaa");
+	CHECK(!s.view().composition.empty() && !s.view().has_content());
+	s.handle({Key::Escape});
 	type("zm");
+	CHECK(s.view().editing_phrase && s.view().shows_header() &&
+		  s.view().has_content());
+	CHECK(s.view().phrase.empty() && s.view().rows.empty());
 	CHECK(s.phase() == Session::Phase::EditingPhrase);
 	CHECK(s.document_composition().empty());
 	CHECK(!s.view().deletion_allowed);

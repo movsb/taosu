@@ -23,7 +23,7 @@ void fill(HDC dc, RECT rect, COLORREF color) {
 	DeleteObject(brush);
 }
 std::wstring header(const Session::View &view) {
-	auto value = view.phrase.empty()
+	auto value = !view.shows_header()
 					 ? std::wstring{}
 					 : std::wstring(L"造词 [") +
 						   (view.mode == Mode::Pinyin ? L"拼" : L"五") +
@@ -75,7 +75,7 @@ int CandidateWindow::scale(int value) const {
 	return MulDiv(value, static_cast<int>(dpi_ ? dpi_ : 96), 96);
 }
 int CandidateWindow::header_rows() const {
-	return view_.phrase.empty() ? 0 : 1;
+	return view_.shows_header() ? 1 : 0;
 }
 void CandidateWindow::update_fonts() {
 	auto dpi = GetDpiForWindow(window_);
@@ -130,7 +130,7 @@ void CandidateWindow::update(Session::View view, RECT caret) {
 				 view.notice == "英";
 	hint_deadline_ = brief ? GetTickCount64() + 700 : 0;
 	view_ = std::move(view);
-	if (view_.phrase.empty() && view_.rows.empty() && view_.notice.empty()) {
+	if (!view_.has_content()) {
 		hide();
 		return;
 	}
@@ -218,7 +218,7 @@ LRESULT CandidateWindow::message(UINT message, WPARAM w, LPARAM l) {
 			expired_hint_ = view_.notice;
 			view_.notice.clear();
 			hint_deadline_ = 0;
-			if (view_.phrase.empty() && view_.rows.empty())
+			if (!view_.has_content())
 				hide();
 			else
 				InvalidateRect(window_, nullptr, FALSE);
