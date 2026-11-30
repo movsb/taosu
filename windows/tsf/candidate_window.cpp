@@ -130,8 +130,7 @@ void CandidateWindow::update(Session::View view, RECT caret) {
 				 view.notice == "英";
 	hint_deadline_ = brief ? GetTickCount64() + 700 : 0;
 	view_ = std::move(view);
-	if (view_.composition.empty() && view_.phrase.empty() &&
-		view_.rows.empty() && view_.notice.empty()) {
+	if (view_.phrase.empty() && view_.rows.empty() && view_.notice.empty()) {
 		hide();
 		return;
 	}
@@ -219,8 +218,7 @@ LRESULT CandidateWindow::message(UINT message, WPARAM w, LPARAM l) {
 			expired_hint_ = view_.notice;
 			view_.notice.clear();
 			hint_deadline_ = 0;
-			if (view_.composition.empty() && view_.phrase.empty() &&
-				view_.rows.empty())
+			if (view_.phrase.empty() && view_.rows.empty())
 				hide();
 			else
 				InvalidateRect(window_, nullptr, FALSE);
