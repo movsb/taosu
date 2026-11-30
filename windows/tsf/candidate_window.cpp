@@ -235,9 +235,17 @@ LRESULT CandidateWindow::message(UINT message, WPARAM w, LPARAM l) {
 }
 void CandidateWindow::paint() {
 	PAINTSTRUCT state{};
-	auto dc = BeginPaint(window_, &state);
+	auto target = BeginPaint(window_, &state);
 	RECT rect{};
 	GetClientRect(window_, &rect);
+	auto buffer = CreateCompatibleDC(target);
+	auto bitmap = CreateCompatibleBitmap(target, rect.right, rect.bottom);
+	HGDIOBJ old_bitmap = nullptr;
+	auto dc = target;
+	if (buffer && bitmap) {
+		old_bitmap = SelectObject(buffer, bitmap);
+		dc = buffer;
+	}
 	bool dark = dark_mode();
 	fill(dc, rect, dark ? RGB(30, 30, 30) : RGB(236, 236, 236));
 	auto old = SelectObject(dc, font_);
@@ -303,6 +311,14 @@ void CandidateWindow::paint() {
 			 wide(view_.notice), font_, primary);
 	}
 	SelectObject(dc, old);
+	if (dc != target) {
+		BitBlt(target, 0, 0, rect.right, rect.bottom, dc, 0, 0, SRCCOPY);
+		SelectObject(buffer, old_bitmap);
+	}
+	if (bitmap)
+		DeleteObject(bitmap);
+	if (buffer)
+		DeleteDC(buffer);
 	EndPaint(window_, &state);
 }
 void CandidateWindow::menu(POINT point) {

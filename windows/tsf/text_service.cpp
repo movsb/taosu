@@ -1,4 +1,5 @@
 #include "candidate_window.h"
+#include "caret_visibility.h"
 #include "com_ptr.h"
 #include "display_attribute.h"
 #include "file_io.h"
@@ -58,7 +59,8 @@ struct ContextState {
 	RECT caret{0, 0, 1, 24};
 	uint64_t generation = 0;
 	DWORD layout_sink = TF_INVALID_COOKIE;
-	bool layout_pending = false, caret_visible = false;
+	bool layout_pending = false;
+	CaretVisibility caret_visibility;
 	void unadvise_layout() {
 		if (layout_sink == TF_INVALID_COOKIE)
 			return;
@@ -295,25 +297,31 @@ class TextService final : public ITfTextInputProcessorEx,
 	void update_caret(const std::shared_ptr<ContextState> &state,
 					  TfEditCookie cookie, ITfRange *range) {
 		ComPtr<ITfContextView> context_view;
-		state->caret_visible = false;
-		if (SUCCEEDED(state->context->GetActiveView(context_view.put()))) {
-			BOOL clipped = FALSE;
-			RECT caret{};
-			ComPtr<ITfRange> end;
-			if (SUCCEEDED(range->Clone(end.put())) &&
-				SUCCEEDED(end->Collapse(cookie, TF_ANCHOR_END)) &&
-				SUCCEEDED(context_view->GetTextExt(cookie, end.get(), &caret,
-												   &clipped))) {
-				state->caret = caret;
-				state->caret_visible = !clipped;
-			}
+		HRESULT status = state->context->GetActiveView(context_view.put());
+		BOOL clipped = FALSE;
+		RECT caret{};
+		ComPtr<ITfRange> end;
+		if (SUCCEEDED(status))
+			status = range->Clone(end.put());
+		if (SUCCEEDED(status))
+			status = end->Collapse(cookie, TF_ANCHOR_END);
+		if (SUCCEEDED(status))
+			status =
+				context_view->GetTextExt(cookie, end.get(), &caret, &clipped);
+		auto sample = CaretVisibility::Sample::Hidden;
+		if (status == TF_E_NOLAYOUT) {
+			sample = CaretVisibility::Sample::Pending;
+		} else if (SUCCEEDED(status) && !clipped && caret.bottom > caret.top) {
+			state->caret = caret;
+			sample = CaretVisibility::Sample::Visible;
 		}
+		state->caret_visibility.update(sample, GetTickCount64());
 		show(state);
 	}
 	void show(const std::shared_ptr<ContextState> &state) {
 		if (current_ != state || !window_)
 			return;
-		if (state->caret_visible)
+		if (state->caret_visibility.visible(GetTickCount64()))
 			window_->update(state->session->view(), state->caret);
 		else
 			window_->hide();
@@ -363,11 +371,46 @@ class TextService final : public ITfTextInputProcessorEx,
 			return E_FAIL;
 		}
 	}
+	HRESULT refresh_layout(const std::shared_ptr<ContextState> &state) {
+		if (state->layout_pending)
+			return S_OK;
+		state->layout_pending = true;
+		auto status = request(
+			state,
+			[this, state](TfEditCookie cookie) {
+				state->layout_pending = false;
+				ComPtr<ITfRange> range;
+				if (state->composition)
+					state->composition->GetRange(range.put());
+				if (!range) {
+					TF_SELECTION selection{};
+					ULONG count = 0;
+					if (SUCCEEDED(state->context->GetSelection(
+							cookie, TF_DEFAULT_SELECTION, 1, &selection,
+							&count)) &&
+						count == 1) {
+						range = ComPtr<ITfRange>(selection.range);
+						selection.range->Release();
+					}
+				}
+				if (range)
+					update_caret(state, cookie, range.get());
+				return S_OK;
+			},
+			false, true);
+		if (FAILED(status))
+			state->layout_pending = false;
+		return status;
+	}
 	void tick() {
 		if (!current_ || !window_)
 			return;
 		try {
 			auto state = current_;
+			if (state->caret_visibility.retry(GetTickCount64()))
+				refresh_layout(state);
+			if (!state->caret_visibility.visible(GetTickCount64()))
+				window_->hide();
 			if (language_bar_)
 				language_bar_->set_mode(state->session->view().mode);
 			bool changed = state->session->poll_queries();
@@ -744,40 +787,12 @@ class TextService final : public ITfTextInputProcessorEx,
 			return S_OK;
 		auto state = current_;
 		if (code == TF_LC_DESTROY) {
-			state->caret_visible = false;
+			state->caret_visibility.reset();
 			if (window_)
 				window_->hide();
 			return S_OK;
 		}
-		if (state->layout_pending)
-			return S_OK;
-		state->layout_pending = true;
-		auto status = request(
-			state,
-			[this, state](TfEditCookie cookie) {
-				state->layout_pending = false;
-				ComPtr<ITfRange> range;
-				if (state->composition)
-					state->composition->GetRange(range.put());
-				if (!range) {
-					TF_SELECTION selection{};
-					ULONG count = 0;
-					if (SUCCEEDED(state->context->GetSelection(
-							cookie, TF_DEFAULT_SELECTION, 1, &selection,
-							&count)) &&
-						count == 1) {
-						range = ComPtr<ITfRange>(selection.range);
-						selection.range->Release();
-					}
-				}
-				if (range)
-					update_caret(state, cookie, range.get());
-				return S_OK;
-			},
-			false, true);
-		if (FAILED(status))
-			state->layout_pending = false;
-		return status;
+		return refresh_layout(state);
 	}
 	HRESULT STDMETHODCALLTYPE
 	EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo **result) override {

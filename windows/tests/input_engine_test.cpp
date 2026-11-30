@@ -1,3 +1,4 @@
+#include "caret_visibility.h"
 #include "input_engine.h"
 #include <cstdlib>
 #include <iostream>
@@ -9,6 +10,26 @@ void check(bool ok) {
 	}
 }
 int main() {
+	{
+		CaretVisibility caret;
+		caret.update(CaretVisibility::Sample::Pending, 0);
+		check(!caret.visible(0) && caret.retry(0));
+		caret.update(CaretVisibility::Sample::Visible, 10);
+		caret.update(CaretVisibility::Sample::Pending, 20);
+		check(caret.visible(100));
+		caret.update(CaretVisibility::Sample::Pending, 150);
+		check(!caret.visible(220) && caret.retry(220));
+		check(!caret.retry(520));
+		caret.update(CaretVisibility::Sample::Visible, 600);
+		check(caret.visible(10000) && !caret.retry(10000));
+		caret.update(CaretVisibility::Sample::Hidden, 10001);
+		caret.update(CaretVisibility::Sample::Pending, 10002);
+		check(!caret.visible(10002));
+		caret.update(CaretVisibility::Sample::Visible, 11000);
+		caret.reset();
+		check(!caret.visible(11000) && !caret.retry(11000));
+	}
+
 	InputEngine engine([](Mode mode, const std::string &code) {
 		if (mode == Mode::Pinyin && code == "ni")
 			return std::vector<Candidate>{{u"你", "wq"}};
