@@ -1,8 +1,8 @@
 # 桃酥
 
-桃酥是 macOS 原生五笔输入法，使用极点五笔 86 词库，支持全拼反查五笔码。可以在输入时造词、从扩展词库按码收词，也可以按英文名称搜索符号和 emoji。个人词库和词频保存在本地，可用文本编辑器修改。
+桃酥是一款五笔输入法，目前提供 macOS 原生版本和实验性的 Windows 版本。使用极点五笔 86 词库，支持全拼反查五笔码。可以在输入时造词、从扩展词库按码收词，也可以按英文名称搜索符号和 emoji。个人词库和词频保存在本地，可用文本编辑器修改。
 
-[高级功能](#高级功能) · [安装](#安装) · [使用](#使用) · [Unicode 输入与搜索](#unicode-输入与搜索) · [个人词库](#个人词库) · [更新与卸载](#更新与卸载) · [开发文档](docs/development.md)
+[高级功能](#高级功能) · [安装](#安装) · [Windows 版本](#windows-版本) · [使用](#使用) · [Unicode 输入与搜索](#unicode-输入与搜索) · [个人词库](#个人词库) · [更新与卸载](#更新与卸载) · [开发文档](docs/development.md)
 
 ## 高级功能
 
@@ -17,13 +17,13 @@
 | [个人词频](#编辑与备份) | 日常选词时自动累计 | 五笔四码和拼音候选按使用次数调整，一至三码保持原词库顺序。 |
 | [自定义五笔补词](#五笔词库补充) | `settings.json` | 控制是否把拼音词库和个人词条中缺少的词自动补入五笔。 |
 
-五笔支持前缀补全，四码唯一候选也由你确认后上屏。右 Shift 切换五笔和全拼，左 Shift 切换英文直输。基于 Swift 与 Apple InputMethodKit，无第三方运行时依赖，无需辅助功能权限。
+五笔支持前缀补全，四码唯一候选也由你确认后上屏。右 Shift 切换五笔和全拼，左 Shift 切换英文直输。macOS 版本基于 Swift 与 Apple InputMethodKit，无第三方运行时依赖，无需辅助功能权限。
 
-Windows 版本正在移植，已通过 x64 MSVC 原生构建与测试、ARM64 虚拟机安装和基础输入验证；性能及候选窗样式已完成首轮优化，应用兼容性仍在验证。进度与构建方法见 [Windows 开发说明](windows/README.md)。
+Windows 版本使用 C++17 与系统 TSF 接口，已通过 x64 MSVC 原生构建与测试，并在 Windows 11 ARM64 虚拟机确认基本输入可用。尚处于测试阶段，完整安装和开发方法见 [Windows 说明](windows/README.md)。
 
 ## 安装
 
-### 从源码安装
+### macOS 从源码安装
 
 需要 macOS 13 或更新版本、Go 1.22 或更新版本，以及 Xcode Command Line Tools：
 
@@ -50,7 +50,7 @@ xcode-select --install
 
 双击 `Wubi.app` 不能代替添加输入源。已安装的版本请按[更新说明](#更新与卸载)操作。
 
-### 构建与分发
+### macOS 构建与分发
 
 只构建、不安装：
 
@@ -59,6 +59,39 @@ xcode-select --install
 ```
 
 产物位于 `build/Wubi.app`。默认只构建当前 Mac 架构，使用本地临时签名；面向其他用户分发时，需要另行处理 Developer ID 签名和公证。
+
+### Windows 版本
+
+使用与 Windows 系统架构一致的测试包：Intel/AMD 电脑选择 x64，Windows on Arm 选择 ARM64。
+包名为 `taosu-windows-x64-preview.zip` 或 `taosu-windows-arm64-preview.zip`；生成方法见 [Windows 构建说明](windows/README.md#构建与测试)。
+测试包不是正式发行版，安装和运行不需要 Visual Studio、Go 或 CMake。
+
+解压到本地磁盘后，在包目录打开 PowerShell：
+
+```powershell
+# 先运行 DLL、查询程序和输入核心检查，不会注册输入法
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\smoke-windows.ps1
+
+# 检查通过后安装
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+安装后按 Win+空格选择「桃酥」，在记事本输入 `wq` 后按空格，应上屏「你」。
+若列表尚未刷新，可注销 Windows 后重新登录。
+
+Windows 程序安装到 `%LOCALAPPDATA%\Programs\Taosu\<架构>\version-<标识>\`，
+个人词库位于 `%APPDATA%\Taosu\`，文件格式与 macOS 相同。
+更新时运行新包中的安装脚本，保留旧版本目录；已打开的应用可能继续使用旧 DLL，
+需要完全退出重开，必要时注销再登录。
+
+候选窗使用文字明暗区分选中项，编码独立右对齐，没有窗口阴影；
+无候选时隐藏，进入 `zm` 后立即显示造词标题。
+候选窗右键菜单可重新加载词库、打开个人词库目录，词条上还可执行删除操作。
+Windows 系统语言栏中的菜单显示尚未完整验证。
+
+已优化按键查询和同进程词库复用，但新应用首次加载仍有延迟。
+Edge 候选窗闪烁的修复已部署，实际效果仍待确认；UI-less 游戏候选接口尚未实现，
+浏览器、Office、游戏和多屏高 DPI 兼容性仍需继续验证，详见 [验证清单](windows/VERIFICATION.md)。
 
 ## 使用
 
@@ -222,6 +255,8 @@ xcode-select --install
 关闭后，新增个人词条只加入拼音词库。删除该设置或改成 `true` 可恢复。
 
 ## 更新与卸载
+
+本节为 macOS 操作；Windows 请参阅 [更新与卸载](windows/README.md#更新与卸载)。
 
 修改代码或更新内置词库后，在项目目录执行：
 
