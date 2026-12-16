@@ -79,16 +79,6 @@ final class WordUsageStore {
 }
 
 // Input behavior lives here so regression tests exercise the same code as InputMethodKit.
-struct InputKey {
-    var text: String = ""
-    var code: UInt16 = 0
-    var capsLock = false
-    var shortcut = false
-    var isModifierChange = false
-    var leftShiftDown = false
-    var rightShiftDown = false
-    var otherModifier = false
-}
 
 enum InputEffect: Equatable {
     case insert(String)

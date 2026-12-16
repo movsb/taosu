@@ -34,17 +34,16 @@ if [ ${#ice_dicts[@]} -gt 0 ]; then
 fi
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
   -target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
-  macos/CandidateIndex.swift macos/DictionaryRow.swift macos/Dictionary.swift macos/PinyinDictionary.swift macos/DictionaryMerger.swift macos/DictionaryStore.swift macos/Punctuation.swift macos/ManualPhrase.swift macos/InputEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \
+	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \
   -o "$app/Contents/MacOS/Wubi"
-xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
-  -target "$(uname -m)-apple-macosx13.0" \
-  macos/CandidateIndex.swift macos/DictionaryRow.swift macos/Dictionary.swift \
-  macos/PinyinDictionary.swift macos/DictionaryMerger.swift macos/DictionaryStore.swift \
-  scripts/dictionary-builder/main.swift -o "$app/Contents/MacOS/WubiDictionaryBuilder"
+GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
+codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
+shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
+rm -f "$app/Contents/MacOS/WubiDictionaryBuilder"
+
 ./scripts/build-external-query.sh "$app/Contents/MacOS/WubiExternalQuery"
 codesign --force --sign - "$app/Contents/MacOS/WubiExternalQuery"
 # Remove the retired helper from app bundles built by an older version.
 rm -rf "$app/Contents/Helpers/ManualPhrase.app"
-codesign --force --sign - "$app/Contents/MacOS/WubiDictionaryBuilder"
 codesign --force --sign - "$app"
 echo "构建完成：$app"

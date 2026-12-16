@@ -116,21 +116,8 @@ private final class CandidateLabel: NSView {
 
 @objc(WubiInputController)
 class WubiInputController: IMKInputController {
-    private struct UnicodeSearchResult: Decodable {
-        let text: String
-        let codePoints: [String]
-        let name: String
-    }
-
-    private static let unicodeSearchQueue = DispatchQueue(label: "Wubi.unicode-search", qos: .userInitiated)
-    private lazy var engine = InputEngine(
-        lookup: { DictionaryStore.shared.wubi.lookup($0) },
-        pinyinLookup: { DictionaryStore.shared.pinyin.lookup($0) },
-        wubiCandidates: { DictionaryStore.shared.wubi.candidates(prefix: $0) },
-        pinyinCandidates: { DictionaryStore.shared.pinyin.candidates(prefix: $0) },
-        readings: { DictionaryStore.shared.pinyin.readings(for: $0) },
-        containsPhrase: { try DictionaryStore.shared.containsPhrase($0) },
-        usage: WordUsageStore.shared)
+	private let engine = RemoteEngine()
+	private var corePollTimer: Timer?
     private var manualKeyReleases = ManualKeyReleases()
     private var code: String { engine.code }
     private var page: Int { engine.page }
@@ -165,30 +152,15 @@ class WubiInputController: IMKInputController {
         return menu
     }
 
-    @objc private func reloadDictionaries(_ sender: Any?) {
-        let currentClient: IMKTextInput? = client()
-        if let currentClient { commitComposition(currentClient) }
-        let success = DictionaryStore.shared.reload()
-        let message = !success ? "词库加载失败，保留旧词库" :
-            (DictionaryStore.shared.issues.isEmpty ? "词库已更新" : "词库已更新，部分文件有误")
-        let notification = Process()
-        notification.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        // Pass text as arguments, independently of the focused input client.
-        notification.arguments = ["-e", """
-            on run argv
-                display notification (item 1 of argv) with title "桃酥词库"
-            end run
-            """, message]
-        notification.standardOutput = FileHandle.nullDevice
-        notification.terminationHandler = { task in
-            if task.terminationStatus != 0 { NSLog("无法发送词库更新通知：退出码 %d", task.terminationStatus) }
-        }
-        do { try notification.run() }
-        catch { NSLog("无法发送词库更新通知：%@", error.localizedDescription) }
-    }
+	@objc private func reloadDictionaries(_ sender: Any?) {
+		if let currentClient: IMKTextInput = client() {
+			apply(engine.commit(), to: currentClient)
+			apply(engine.reload(), to: currentClient)
+		} else { _ = engine.reload() }
+	}
 
     @objc private func openDictionaryDirectory(_ sender: Any?) {
-        NSWorkspace.shared.open(DictionaryStore.shared.dataDirectory)
+        NSWorkspace.shared.open(CoreService.dataDirectory)
     }
 
     @objc private func rebuildAndReload(_ sender: Any?) {
@@ -262,6 +234,7 @@ class WubiInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         guard !label.trackingMenuForCurrentApp else { return }
+		corePollTimer?.invalidate(); corePollTimer = nil
         manualKeyReleases.reset()
         dismissQuoteHint()
         let effects = engine.deactivate()
@@ -270,106 +243,32 @@ class WubiInputController: IMKInputController {
         super.deactivateServer(sender)
     }
 
-    private func apply(_ effects: [InputEffect], to client: IMKTextInput) {
-        for effect in effects {
-            switch effect {
-            case .insert(let text):
-                client.insertText(text, replacementRange: missingRange)
-                panel?.orderOut(nil)
-            case .queryExternal(let code, let request, let pinyin):
-                queryExternal(code, request: request, pinyin: pinyin, client: client)
-            case .queryUnicode(let query, let request):
-                queryUnicode(query, request: request, client: client)
-            case .savePhrase(let word, let spelling):
-                do {
-                    try ManualReadings.save(word: word, spelling: spelling,
-                        to: DictionaryStore.shared.dataDirectory.appendingPathComponent("manual.txt"),
-                        isKnown: DictionaryStore.shared.containsPhrase)
-                    apply(engine.finishPhrase(word), to: client)
-                    DictionaryStore.shared.reloadInBackground { success in
-                        if !success { NSLog("词条已保存，但词库刷新失败，请重新加载") }
-                    }
-                } catch { showQuoteHint(error.localizedDescription, client: client) }
-            case .refresh:
-                refresh(client)
-            case .beep:
-                NSSound.beep()
-            case .quoteHint(let text), .modeHint(let text):
-                showQuoteHint(text, client: client)
-            }
-        }
-    }
+	private func apply(_ effects: [CoreEffect], to client: IMKTextInput) {
+		for effect in effects {
+			switch effect {
+			case .insert(let text):
+				client.insertText(text, replacementRange: missingRange)
+				panel?.orderOut(nil)
+			case .refresh: refresh(client)
+			case .beep: NSSound.beep()
+			case .hint(let text): showQuoteHint(text, client: client)
+			}
+		}
+		updatePolling(client)
+	}
 
-    private func queryUnicode(_ query: String, request: UUID, client: IMKTextInput) {
-        let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/WubiExternalQuery")
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { [weak self] in
-            guard let self, self.engine.unicodeSearchRequest == request else { return }
-            Self.unicodeSearchQueue.async { [weak self] in
-                let process = Process()
-                let output = Pipe()
-                process.executableURL = executable
-                process.arguments = ["unicode", query]
-                process.standardOutput = output
-                let response = Result {
-                    try process.run()
-                    let data = output.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-                    guard process.terminationStatus == 0 else {
-                        throw ManualReadings.error("Unicode 搜索失败")
-                    }
-                    return try JSONDecoder().decode([UnicodeSearchResult].self, from: data).map {
-                        InputCandidate(text: $0.text, remainingCode: $0.codePoints.joined(separator: " ") + "\t" + $0.name)
-                    }
-                }
-                DispatchQueue.main.async {
-                    let candidates = (try? response.get()) ?? []
-                    guard let self, self.engine.receiveUnicode(candidates, request: request) else { return }
-                    self.refresh(client)
-                    if case .failure = response { self.showQuoteHint("Unicode 搜索失败", client: client) }
-                }
-            }
-        }
-    }
+	private func updatePolling(_ client: IMKTextInput) {
+		guard engine.needsPolling else { corePollTimer?.invalidate(); corePollTimer = nil; return }
+		guard corePollTimer == nil else { return }
+		let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+			guard let self else { return }
+			self.apply(self.engine.poll(), to: client)
+		}
+		corePollTimer = timer
+		RunLoop.main.add(timer, forMode: .common)
+	}
 
-    private func queryExternal(_ code: String, request: UUID, pinyin: Bool, client: IMKTextInput) {
-        let resources = Bundle.main.resourceURL!
-        let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/WubiExternalQuery")
-        let directory = DictionaryStore.shared.dataDirectory
-        let currentDictionary = DictionaryStore.shared.wubi
-        showQuoteHint("正在查询扩展词库…", client: client)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let resultDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("Wubi-query-" + UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: resultDirectory) }
-            var response: ExternalCandidates?
-            var failure: String?
-            do {
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = (pinyin ? ["pinyin"] : []) + [resources.path, directory.path, code, "--index-dir", resultDirectory.path]
-                process.standardOutput = FileHandle.nullDevice
-                process.standardError = FileHandle.nullDevice
-                try process.run()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else { throw ManualReadings.error("扩展词库查询失败") }
-                // Saved phrases may still be waiting for the background dictionary rebuild.
-                let manualURL = directory.appendingPathComponent("manual.txt")
-                let saved = FileManager.default.fileExists(atPath: manualURL.path)
-                    ? Set(try DictionaryRow.readUserText(manualURL).map(\.word)) : []
-                response = try ExternalCandidates(directory: resultDirectory) { word in
-                    !saved.contains(word) && currentDictionary.reverseLookup(word) == nil
-                }
-            } catch { failure = error.localizedDescription }
-            let results = response ?? ExternalCandidates(words: [])
-            let message = failure
-            DispatchQueue.main.async {
-                guard let self, self.engine.receiveExternal(results, request: request) else { return }
-                self.dismissQuoteHint()
-                self.refresh(client)
-                if let message { self.showQuoteHint(message, client: client) }
-                else if results.count == 0 { self.showQuoteHint("没有可新增的匹配词条", client: client) }
-            }
-        }
-    }
+	deinit { corePollTimer?.invalidate() }
 
     private func refresh(_ client: IMKTextInput) {
         let marked = engine.markedText
@@ -392,7 +291,7 @@ class WubiInputController: IMKInputController {
         guard !code.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
         let visible = engine.visibleCandidates
         guard !visible.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
-        let start = page * InputEngine.pageSize
+        let start = page * RemoteEngine.pageSize
         let text = NSMutableAttributedString(string: "")
         let wordFont = NSFont.systemFont(ofSize: 13)
         let numberFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -433,9 +332,7 @@ class WubiInputController: IMKInputController {
             let word = NSAttributedString(string: preview, attributes: attributes)
             text.append(word)
             leftWidth = max(leftWidth, number.size().width + word.size().width)
-            let annotation = engine.usesPinyin && !engine.searchingUnicode
-                ? DictionaryStore.shared.wubi.reverseLookup(candidate.text) ?? ""
-                : candidate.remainingCode
+			let annotation = candidate.remainingCode
             if engine.searchingUnicode {
                 let columns = annotation.split(separator: "\t", maxSplits: 1)
                 var annotationAttributes = numberAttributes
@@ -476,22 +373,10 @@ class WubiInputController: IMKInputController {
         }
     }
 
-    private func deleteCandidate(_ word: String, wubiCode: String?) {
-        guard let currentClient: IMKTextInput = client(), !code.isEmpty else { return }
-        do {
-            try DictionaryRow.exclude(word, code: wubiCode,
-                                      at: DictionaryStore.shared.dataDirectory.appendingPathComponent("excluded.txt"))
-            guard DictionaryStore.shared.reload() else {
-                throw NSError(domain: "Wubi.Dictionary", code: 4,
-                              userInfo: [NSLocalizedDescriptionKey: "排除词条已保存，但词库重新加载失败"])
-            }
-            engine.refreshCandidates()
-            refreshCandidatePanel(currentClient)
-        } catch {
-            NSLog("删除词条失败：%@", error.localizedDescription)
-            NSSound.beep()
-        }
-    }
+	private func deleteCandidate(_ word: String, wubiCode: String?) {
+		guard let currentClient: IMKTextInput = client(), !code.isEmpty else { return }
+		apply(engine.exclude(word, code: wubiCode), to: currentClient)
+	}
 
     private func dismissQuoteHint() {
         guard let dismissal = hintDismissal else { return }

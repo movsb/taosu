@@ -148,6 +148,9 @@ func (s *Session) Poll() bool {
 				continue
 			}
 			s.pending, changed = false, true
+			if s.notice == "正在查询扩展词库…" {
+				s.notice = ""
+			}
 			if reply.err != nil {
 				s.notice = reply.err.Error()
 				if s.phase == ExternalWords {
@@ -258,6 +261,9 @@ func (s *Session) startQuery(unicode bool) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.pending = cancel, true
+	if !unicode {
+		s.notice = "正在查询扩展词库…"
+	}
 	go func() {
 		defer cancel()
 		reply := queryReply{generation: generation}

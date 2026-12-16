@@ -3,7 +3,7 @@ import InputMethodKit
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
-_ = DictionaryStore.shared
+CoreService.prewarm()
 let server = IMKServer(name: "MovsbWubiConnection", bundleIdentifier: Bundle.main.bundleIdentifier!)!
 application.run()
 withExtendedLifetime(server) {}

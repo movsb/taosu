@@ -1,9 +1,5 @@
 import Foundation
 
-struct InputCandidate: Equatable {
-    let text: String
-    let remainingCode: String
-}
 
 // Keep UTF-8 bytes and fixed-size offsets, rather than millions of heap-backed Strings.
 final class CandidateIndex {
