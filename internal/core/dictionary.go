@@ -1,0 +1,214 @@
+package core
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type dictionaryRow struct {
+	text, code, spelling string
+	order                int
+	weight               float64
+}
+
+// Dictionary is immutable after construction and can be shared by all sessions.
+// Prefix lookup starts at a binary search, rather than scanning the full dictionary.
+type Dictionary struct {
+	wubi, pinyin []dictionaryRow
+	reverse      map[string]string
+	readings     map[rune][]string
+	words        map[string]bool
+}
+
+func normalizedCode(text string, pinyin bool) (string, string) {
+	var code, spelling strings.Builder
+	separator := false
+	for _, c := range text {
+		if pinyin && (c == ' ' || c == '\'') {
+			separator = spelling.Len() > 0
+			continue
+		}
+		if c < 'a' || c > 'z' {
+			return "", ""
+		}
+		if separator {
+			spelling.WriteByte('\'')
+			separator = false
+		}
+		code.WriteRune(c)
+		spelling.WriteRune(c)
+	}
+	return code.String(), spelling.String()
+}
+func readRows(input io.Reader, pinyin bool) ([]dictionaryRow, error) {
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	var rows []dictionaryRow
+	for order := 0; scanner.Scan(); order++ {
+		line := scanner.Text()
+		if order == 0 {
+			line = strings.TrimPrefix(line, "\ufeff")
+		}
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) < 2 || fields[0] == "" || !utf8.ValidString(fields[0]) || strings.ContainsRune(fields[0], 0) {
+			continue
+		}
+		code, spelling := normalizedCode(fields[1], pinyin)
+		if code == "" || (!pinyin && len(code) > 4) {
+			continue
+		}
+		var weight float64
+		if len(fields) > 2 {
+			value, err := strconv.ParseFloat(fields[2], 64)
+			if err == nil && !math.IsInf(value, 0) && !math.IsNaN(value) {
+				weight = value
+			}
+		}
+		rows = append(rows, dictionaryRow{fields[0], code, spelling, order, weight})
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+func ReadDictionary(wubi, pinyin io.Reader) (*Dictionary, error) {
+	w, err := readRows(wubi, false)
+	if err != nil {
+		return nil, fmt.Errorf("读取五笔词库：%w", err)
+	}
+	p, err := readRows(pinyin, true)
+	if err != nil {
+		return nil, fmt.Errorf("读取拼音词库：%w", err)
+	}
+	if len(w) == 0 {
+		return nil, fmt.Errorf("没有有效的五笔词条")
+	}
+	d := &Dictionary{wubi: w, pinyin: p, reverse: make(map[string]string), readings: make(map[rune][]string), words: make(map[string]bool)}
+	for _, row := range w {
+		d.words[row.text] = true
+		old := d.reverse[row.text]
+		if old == "" || betterReverse(row.code, old) {
+			d.reverse[row.text] = row.code
+		}
+	}
+	for _, row := range p {
+		if utf8.RuneCountInString(row.text) != 1 {
+			continue
+		}
+		c, _ := utf8.DecodeRuneInString(row.text)
+		if !contains(d.readings[c], row.code) {
+			d.readings[c] = append(d.readings[c], row.code)
+		}
+	}
+	for _, rows := range [][]dictionaryRow{w, p} {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].code < rows[j].code })
+	}
+	return d, nil
+}
+func LoadDictionary(wubi, pinyin string) (*Dictionary, error) {
+	w, err := os.Open(wubi)
+	if err != nil {
+		return nil, err
+	}
+	defer w.Close()
+	p, err := os.Open(pinyin)
+	if err != nil {
+		return nil, err
+	}
+	defer p.Close()
+	return ReadDictionary(w, p)
+}
+func betterReverse(code, old string) bool {
+	if (code[0] == 'z') != (old[0] == 'z') {
+		return code[0] != 'z'
+	}
+	if len(code) != len(old) {
+		return len(code) < len(old)
+	}
+	return code < old
+}
+func contains(values []string, value string) bool {
+	for _, v := range values {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
+func (d *Dictionary) Contains(word string) bool { return d.words[word] }
+func (d *Dictionary) Readings(c rune) []string  { return append([]string(nil), d.readings[c]...) }
+func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
+	if mode == English {
+		return nil
+	}
+	pinyin := mode == Pinyin
+	code, spelling := normalizedCode(input, pinyin)
+	if code == "" || (!pinyin && len(code) > 4) {
+		return nil
+	}
+	rows := d.wubi
+	if pinyin {
+		rows = d.pinyin
+	}
+	separated := pinyin && strings.Contains(input, "'")
+	query := code
+	if separated {
+		query = spelling
+	}
+	key := func(row dictionaryRow) string {
+		if separated {
+			return row.spelling
+		}
+		return row.code
+	}
+	start := sort.Search(len(rows), func(i int) bool { return rows[i].code >= code })
+	var matches []dictionaryRow
+	for i := start; i < len(rows) && strings.HasPrefix(rows[i].code, code); i++ {
+		if !separated || strings.HasPrefix(rows[i].spelling, query) {
+			matches = append(matches, rows[i])
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool {
+		a, b := matches[i], matches[j]
+		ak, bk := key(a), key(b)
+		ae, be := ak == query, bk == query
+		if ae != be {
+			return ae
+		}
+		if a.weight != b.weight {
+			return a.weight > b.weight
+		}
+		if !ae && len(ak) != len(bk) {
+			return len(ak) < len(bk)
+		}
+		if !ae && ak != bk {
+			return ak < bk
+		}
+		return a.order < b.order
+	})
+	seen := make(map[string]bool)
+	var result []Candidate
+	for _, row := range matches {
+		if seen[row.text] {
+			continue
+		}
+		seen[row.text] = true
+		hint := row.code[len(code):]
+		if pinyin {
+			hint = d.reverse[row.text]
+		}
+		result = append(result, Candidate{row.text, hint, key(row) == query})
+	}
+	return result
+}
