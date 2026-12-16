@@ -1,4 +1,5 @@
 #include "language_bar.h"
+#include "resources.h"
 #include <cwchar>
 #include <olectl.h>
 namespace taosu::win {
@@ -80,7 +81,8 @@ HRESULT LanguageBar::GetText(BSTR *text) {
 HRESULT LanguageBar::GetIcon(HICON *icon) {
 	if (!icon)
 		return E_POINTER;
-	*icon = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
+	*icon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_TAOSU),
+		IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
 	return *icon ? S_OK : E_FAIL;
 }
 HRESULT LanguageBar::InitMenu(ITfMenu *menu) {

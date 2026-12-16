@@ -1,8 +1,12 @@
 #include "com_ptr.h"
 #include "module.h"
+#include "resources.h"
 #include <string>
 namespace taosu::win {
 namespace {
+// GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT; also available with older MinGW libraries.
+constexpr GUID systray_support = {0x25504fb4, 0x7bab, 0x4bc1,
+	{0x9c, 0x69, 0xcf, 0x81, 0x89, 0x0f, 0x0e, 0xf5}};
 std::wstring class_key() {
 	wchar_t guid[40];
 	StringFromGUID2(service_id, guid, 40);
@@ -49,7 +53,7 @@ HRESULT register_service() {
 	if (SUCCEEDED(status))
 		status = profiles->AddLanguageProfile(
 			service_id, language_id, profile_id, L"桃酥", 2, library.c_str(),
-			static_cast<ULONG>(library.size()), 0);
+			static_cast<ULONG>(library.size()), static_cast<ULONG>(-IDI_TAOSU));
 	ComPtr<ITfCategoryMgr> categories;
 	if (SUCCEEDED(status))
 		status = CoCreateInstance(CLSID_TF_CategoryMgr, nullptr,
@@ -61,6 +65,9 @@ HRESULT register_service() {
 	if (SUCCEEDED(status))
 		status = categories->RegisterCategory(
 			service_id, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, service_id);
+	if (SUCCEEDED(status))
+		status = categories->RegisterCategory(
+			service_id, systray_support, service_id);
 	if (SUCCEEDED(status))
 		status = profiles->EnableLanguageProfile(service_id, language_id,
 												 profile_id, TRUE);
@@ -82,6 +89,8 @@ HRESULT unregister_service() {
 									   service_id);
 		categories->UnregisterCategory(
 			service_id, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER, service_id);
+		categories->UnregisterCategory(
+			service_id, systray_support, service_id);
 	}
 	ComPtr<ITfInputProcessorProfiles> profiles;
 	HRESULT status =

@@ -82,13 +82,20 @@ def main():
 		subprocess.run(common + list(map(str, sources)) + list(flags) + libraries + ["-o", name],
 			cwd=output, env=environment, check=True)
 
-	compile("Taosu.dll", host + native + [guids, ROOT / "windows/tsf/Taosu.def"], ["-shared"])
+	resource = output / "taosu.res"
+	resource_compiler = shutil.which("llvm-rc")
+	if not resource_compiler and Path("/opt/homebrew/opt/llvm/bin/llvm-rc").is_file():
+		resource_compiler = "/opt/homebrew/opt/llvm/bin/llvm-rc"
+	resource_command = [resource_compiler] if resource_compiler else [zig, "rc"]
+	subprocess.run(resource_command + ["/fo", str(resource), "resources.rc"],
+		cwd=ROOT / "windows/tsf", env=environment, check=True)
+	compile("Taosu.dll", host + native + [resource, guids, ROOT / "windows/tsf/Taosu.def"], ["-shared"])
 	compile("taosu_benchmark.exe", host + [ROOT / "windows/tools/benchmark.cpp", guids])
 	compile("taosu_cli.exe", host + [ROOT / "windows/tools/core_cli.cpp", guids], ["-municode"])
 	compile("taosu_tsf_dll_tests.exe", [ROOT / "windows/tests/tsf_dll_test.cpp", guids], ["-municode"])
 	compile("taosu_host_tests.exe", host + [ROOT / "windows/tests/host_test.cpp", guids])
 	compile("taosu_core_client_tests.exe", host + [ROOT / "windows/tests/core_client_test.cpp", guids], ["-municode"])
-	compile("taosu_language_bar_tests.exe", [ROOT / "windows/tests/language_bar_test.cpp", ROOT / "windows/tsf/language_bar.cpp", guids])
+	compile("taosu_language_bar_tests.exe", [ROOT / "windows/tests/language_bar_test.cpp", ROOT / "windows/tsf/language_bar.cpp", resource, guids])
 	print(f"Compiled only; Windows runtime tests still required: {output}")
 	if args.package:
 		package_preview(args.arch, output)

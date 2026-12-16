@@ -55,7 +55,11 @@ class Menu : public ITfMenu {
 	}
 };
 int main() {
+	module = GetModuleHandleW(nullptr);
 	auto bar = new LanguageBar;
+	HICON icon = nullptr;
+	CHECK(SUCCEEDED(bar->GetIcon(&icon)) && icon);
+	DestroyIcon(icon);
 	Sink sink;
 	DWORD cookie = TF_INVALID_COOKIE;
 	CHECK(SUCCEEDED(bar->AdviseSink(IID_ITfLangBarItemSink, &sink, &cookie)) &&

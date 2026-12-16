@@ -1,0 +1,2 @@
+#include "resources.h"
+IDI_TAOSU ICON "resources/taosu.ico"
