@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"wubi/internal/core"
-	pb "wubi/internal/protocol"
+	wire "wubi/internal/protocol"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -53,9 +53,9 @@ func connectTest(t *testing.T, address string) *Client {
 	t.Cleanup(func() { client.Close() })
 	return client
 }
-func call(t *testing.T, client *Client, session uint64, op pb.Operation, event *pb.KeyEvent) *pb.Response {
+func call(t *testing.T, client *Client, session uint64, op wire.Operation, event *wire.KeyEvent) *wire.Response {
 	t.Helper()
-	r, err := client.Do(context.Background(), &pb.Request{Session: session, Operation: op, Event: event})
+	r, err := client.Do(context.Background(), &wire.Request{Session: session, Operation: op, Event: event})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +64,13 @@ func call(t *testing.T, client *Client, session uint64, op pb.Operation, event *
 func TestIsolatedSessionsAndCommit(t *testing.T) {
 	address := startServer(t)
 	a, b := connectTest(t, address), connectTest(t, address)
-	first := call(t, a, 0, pb.Operation_OPEN, nil).Session
-	second := call(t, a, 0, pb.Operation_OPEN, nil).Session
-	other := call(t, b, 0, pb.Operation_OPEN, nil).Session
+	first := call(t, a, 0, wire.Open, nil).Session
+	second := call(t, a, 0, wire.Open, nil).Session
+	other := call(t, b, 0, wire.Open, nil).Session
 	for _, c := range "wq" {
-		call(t, a, first, pb.Operation_HANDLE, &pb.KeyEvent{Key: pb.Key_TEXT, Text: string(c)})
+		call(t, a, first, wire.Handle, &wire.KeyEvent{Key: wire.Text, Text: string(c)})
 	}
-	view := call(t, a, first, pb.Operation_POLL, nil).View
+	view := call(t, a, first, wire.Poll, nil).View
 	if view.Composition != "wq" || len(view.Candidates) != 1 || view.Candidates[0].Text != "你" || !view.Candidates[0].Selected {
 		t.Fatal(view)
 	}
@@ -78,16 +78,16 @@ func TestIsolatedSessionsAndCommit(t *testing.T) {
 		c  *Client
 		id uint64
 	}{{a, second}, {b, other}} {
-		if r := call(t, pair.c, pair.id, pb.Operation_POLL, nil); r.View.Composition != "" {
+		if r := call(t, pair.c, pair.id, wire.Poll, nil); r.View.Composition != "" {
 			t.Fatal("session leaked", r)
 		}
 	}
-	r := call(t, a, first, pb.Operation_HANDLE, &pb.KeyEvent{Key: pb.Key_SPACE})
+	r := call(t, a, first, wire.Handle, &wire.KeyEvent{Key: wire.Space})
 	if !r.Handled || r.Commit != "你" || r.View.Composition != "" {
 		t.Fatal(r)
 	}
-	call(t, a, first, pb.Operation_CLOSE, nil)
-	if _, err := a.Do(context.Background(), &pb.Request{Session: first, Operation: pb.Operation_POLL}); err == nil {
+	call(t, a, first, wire.Close, nil)
+	if _, err := a.Do(context.Background(), &wire.Request{Session: first, Operation: wire.Poll}); err == nil {
 		t.Fatal("closed session still exists")
 	}
 }
@@ -102,34 +102,34 @@ func TestAuthenticationAndSequence(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(2 * time.Second))
-	req := &pb.Request{Version: pb.Version, Sequence: 1, Operation: pb.Operation_AUTHENTICATE, Token: testToken}
-	if err := pb.WriteFrame(conn, req); err != nil {
+	req := &wire.Request{Version: wire.Version, Sequence: 1, Operation: wire.Authenticate, Token: testToken}
+	if err := wire.WriteFrame(conn, req); err != nil {
 		t.Fatal(err)
 	}
-	r := new(pb.Response)
-	if err := pb.ReadFrame(conn, r); err != nil || r.Error != "" {
+	r := new(wire.Response)
+	if err := wire.ReadFrame(conn, r); err != nil || r.Error != "" {
 		t.Fatal(err, r)
 	}
 	// A repeated request is rejected and the connection becomes unusable.
-	if err := pb.WriteFrame(conn, req); err != nil {
+	if err := wire.WriteFrame(conn, req); err != nil {
 		t.Fatal(err)
 	}
-	if err := pb.ReadFrame(conn, r); err != nil || r.Error == "" {
+	if err := wire.ReadFrame(conn, r); err != nil || r.Error == "" {
 		t.Fatal(err, r)
 	}
-	if err := pb.ReadFrame(conn, r); err == nil {
+	if err := wire.ReadFrame(conn, r); err == nil {
 		t.Fatal("connection survived duplicate sequence")
 	}
 }
 func TestValidationDoesNotMutateSession(t *testing.T) {
 	client := connectTest(t, startServer(t))
-	id := call(t, client, 0, pb.Operation_OPEN, nil).Session
-	for _, event := range []*pb.KeyEvent{nil, {Key: 999}, {Key: pb.Key_TEXT, Text: "abc"}, {Key: pb.Key_SPACE, Text: " "}} {
-		if _, err := client.Do(context.Background(), &pb.Request{Session: id, Operation: pb.Operation_HANDLE, Event: event}); err == nil {
+	id := call(t, client, 0, wire.Open, nil).Session
+	for _, event := range []*wire.KeyEvent{nil, {Key: 255}, {Key: wire.Text, Text: "abc"}, {Key: wire.Space, Text: " "}} {
+		if _, err := client.Do(context.Background(), &wire.Request{Session: id, Operation: wire.Handle, Event: event}); err == nil {
 			t.Fatal("accepted invalid key", event)
 		}
 	}
-	if r := call(t, client, id, pb.Operation_POLL, nil); r.View.Composition != "" {
+	if r := call(t, client, id, wire.Poll, nil); r.View.Composition != "" {
 		t.Fatal(r)
 	}
 }
@@ -141,11 +141,11 @@ func TestProtocolVersion(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if err := pb.WriteFrame(conn, &pb.Request{Version: 999, Sequence: 1, Token: testToken}); err != nil {
+	if err := wire.WriteFrame(conn, &wire.Request{Version: 999, Sequence: 1, Token: testToken}); err != nil {
 		t.Fatal(err)
 	}
-	r := new(pb.Response)
-	if err := pb.ReadFrame(conn, r); err != nil || r.Error == "" {
+	r := new(wire.Response)
+	if err := wire.ReadFrame(conn, r); err != nil || r.Error == "" {
 		t.Fatal(err, r)
 	}
 }

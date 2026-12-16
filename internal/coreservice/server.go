@@ -12,10 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/proto"
-
 	"wubi/internal/core"
-	pb "wubi/internal/protocol"
+	wire "wubi/internal/protocol"
 )
 
 const maxSessions = 128
@@ -94,26 +92,26 @@ func (s *Server) serveConnection(conn net.Conn) {
 		} else {
 			conn.SetReadDeadline(time.Time{})
 		}
-		request := new(pb.Request)
-		if err := pb.ReadFrame(conn, request); err != nil {
+		request := new(wire.Request)
+		if err := wire.ReadFrame(conn, request); err != nil {
 			return
 		}
-		response := &pb.Response{Version: pb.Version, Sequence: request.Sequence, Session: request.Session}
+		response := &wire.Response{Version: wire.Version, Sequence: request.Sequence, Session: request.Session}
 		fatal := false
 		switch {
-		case request.Version != pb.Version:
+		case request.Version != wire.Version:
 			response.Error, fatal = "协议版本不兼容", true
 		case request.Sequence == 0 || request.Sequence <= sequence:
 			response.Error, fatal = "请求序号必须严格递增；禁止重试按键", true
 		case !authenticated:
-			if request.Operation != pb.Operation_AUTHENTICATE || subtle.ConstantTimeCompare([]byte(request.Token), []byte(s.token)) != 1 {
+			if request.Operation != wire.Authenticate || subtle.ConstantTimeCompare([]byte(request.Token), []byte(s.token)) != 1 {
 				response.Error, fatal = "身份验证失败", true
 			} else {
 				authenticated = true
 			}
 		default:
 			switch request.Operation {
-			case pb.Operation_OPEN:
+			case wire.Open:
 				if len(sessions) >= maxSessions {
 					response.Error = "输入会话数量超出限制"
 					break
@@ -122,7 +120,7 @@ func (s *Server) serveConnection(conn net.Conn) {
 				sessions[nextID] = core.NewEngine(s.lookup)
 				response.Session = nextID
 				response.View = engineView(sessions[nextID], "")
-			case pb.Operation_HANDLE, pb.Operation_DEACTIVATE, pb.Operation_POLL, pb.Operation_CLOSE:
+			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close:
 				engine := sessions[request.Session]
 				if engine == nil {
 					response.Error = "输入会话不存在"
@@ -130,15 +128,15 @@ func (s *Server) serveConnection(conn net.Conn) {
 				}
 				var result core.Result
 				switch request.Operation {
-				case pb.Operation_HANDLE:
+				case wire.Handle:
 					if err := validateEvent(request.Event); err != nil {
 						response.Error = err.Error()
 						break
 					}
 					result = engine.Handle(core.Event{Key: core.Key(request.Event.Key), Text: request.Event.Text, Shortcut: request.Event.Shortcut, CapsLock: request.Event.CapsLock})
-				case pb.Operation_DEACTIVATE:
+				case wire.Deactivate:
 					result = engine.Deactivate()
-				case pb.Operation_CLOSE:
+				case wire.Close:
 					engine.Discard()
 					delete(sessions, request.Session)
 				}
@@ -150,7 +148,7 @@ func (s *Server) serveConnection(conn net.Conn) {
 		}
 		sequence = request.Sequence
 		conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if err := pb.WriteFrame(conn, response); err != nil {
+		if err := wire.WriteFrame(conn, response); err != nil {
 			return
 		}
 		if fatal {
@@ -158,11 +156,11 @@ func (s *Server) serveConnection(conn net.Conn) {
 		}
 	}
 }
-func validateEvent(event *pb.KeyEvent) error {
-	if event == nil || event.Key < pb.Key_OTHER || event.Key > pb.Key_RIGHT_SHIFT {
+func validateEvent(event *wire.KeyEvent) error {
+	if event == nil || event.Key < wire.Other || event.Key > wire.RightShift {
 		return fmt.Errorf("无效按键")
 	}
-	if event.Key == pb.Key_TEXT {
+	if event.Key == wire.Text {
 		if event.Text == "" || len(event.Text) > 8 || !utf8.ValidString(event.Text) || utf8.RuneCountInString(event.Text) != 1 {
 			return fmt.Errorf("文本按键必须是单个 Unicode 字符")
 		}
@@ -171,15 +169,15 @@ func validateEvent(event *pb.KeyEvent) error {
 	}
 	return nil
 }
-func engineView(engine *core.Engine, notice string) *pb.View {
-	view := &pb.View{Mode: pb.Mode(engine.Mode()), Composition: engine.Code(), MarkedText: engine.Code(), Page: uint64(engine.Selected() / core.PageSize), Total: uint64(len(engine.Candidates())), Notice: notice, DeletionAllowed: true}
+func engineView(engine *core.Engine, notice string) *wire.View {
+	view := &wire.View{Mode: wire.Mode(engine.Mode()), Composition: engine.Code(), MarkedText: engine.Code(), Page: uint64(engine.Selected() / core.PageSize), Total: uint64(len(engine.Candidates())), Notice: notice, DeletionAllowed: true}
 	if engine.TemporaryPinyin() {
 		view.MarkedText = ";" + view.MarkedText
 	}
 	start := engine.Selected() / core.PageSize * core.PageSize
 	for i := start; i < len(engine.Candidates()) && i < start+core.PageSize; i++ {
 		c := engine.Candidates()[i]
-		view.Candidates = append(view.Candidates, &pb.Candidate{Text: c.Text, Hint: c.Hint, Selected: i == engine.Selected()})
+		view.Candidates = append(view.Candidates, &wire.Candidate{Text: c.Text, Hint: c.Hint, Selected: i == engine.Selected()})
 	}
 	return view
 }
@@ -207,7 +205,7 @@ func Connect(ctx context.Context, address, token string) (*Client, error) {
 		return nil, err
 	}
 	client := &Client{conn: conn}
-	_, err = client.Do(ctx, &pb.Request{Operation: pb.Operation_AUTHENTICATE, Token: token})
+	_, err = client.Do(ctx, &wire.Request{Operation: wire.Authenticate, Token: token})
 	if err != nil {
 		conn.Close()
 		return nil, err
@@ -215,7 +213,7 @@ func Connect(ctx context.Context, address, token string) (*Client, error) {
 	return client, nil
 }
 func (c *Client) Close() error { return c.conn.Close() }
-func (c *Client) Do(ctx context.Context, request *pb.Request) (*pb.Response, error) {
+func (c *Client) Do(ctx context.Context, request *wire.Request) (*wire.Response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -227,18 +225,18 @@ func (c *Client) Do(ctx context.Context, request *pb.Request) (*pb.Response, err
 	}
 	c.conn.SetDeadline(deadline)
 	c.sequence++
-	message := proto.Clone(request).(*pb.Request)
-	message.Version, message.Sequence = pb.Version, c.sequence
-	if err := pb.WriteFrame(c.conn, message); err != nil {
+	message := *request
+	message.Version, message.Sequence = wire.Version, c.sequence
+	if err := wire.WriteFrame(c.conn, &message); err != nil {
 		c.conn.Close()
 		return nil, err
 	}
-	response := new(pb.Response)
-	if err := pb.ReadFrame(c.conn, response); err != nil {
+	response := new(wire.Response)
+	if err := wire.ReadFrame(c.conn, response); err != nil {
 		c.conn.Close()
 		return nil, err
 	}
-	if response.Version != pb.Version || response.Sequence != message.Sequence {
+	if response.Version != wire.Version || response.Sequence != message.Sequence {
 		c.conn.Close()
 		return nil, fmt.Errorf("核心响应与请求不匹配")
 	}

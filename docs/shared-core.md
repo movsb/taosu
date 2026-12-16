@@ -6,7 +6,7 @@
 
 - `internal/core`：独立于 UI 和网络的输入状态机，统一规范化按键、输入模式、候选选择、翻页、临时拼音、中文标点、小数点、Unicode 码位和数字声调。
 - 基础词库：UTF-8 解析、权重、精确候选优先、前缀查询、拼音音节边界和五笔反查。
-- `internal/protocol/core.proto`：版本化 Protobuf 协议；TCP 帧使用四字节大端长度，最大 1 MiB；结果包含上屏文本和当前页视图。
+- `internal/protocol`：无依赖的固定布局二进制协议；TCP 帧使用四字节大端长度，最大 1 MiB；结果包含上屏文本和当前页视图。
 - `internal/coreservice`：loopback TCP、随机凭证认证、连接内独立会话、严格递增请求序号；连接丢失后不重试按键。
 - `cmd/taosu-core`：加载基础词库并监听随机本机端口。启动记录包含地址和凭证，只应经父进程私有管道传递，不能写入公共日志。
 
@@ -38,8 +38,4 @@ GOCACHE="$PWD/build/go-cache" go build -o build/TaosuCore ./cmd/taosu-core
 
 启动后通过标准输出返回一行 JSON 记录。凭证每次启动重新生成；所有会话都属于连接，断开即丢弃。`CLOSE` 丢弃未完成输入，`DEACTIVATE` 返回失焦时应上屏的文本。宿主收到 `handled=false` 时仍须先处理 `commit`，再透传原按键。宿主遇到通信错误应清理本地预编辑，不可重放上一次请求。
 
-修改协议后，使用 `protoc` 和 `protoc-gen-go` 重新生成：
-
-```bash
-protoc --go_out=. --go_opt=module=wubi internal/protocol/core.proto
-```
+协议不需要代码生成器或第三方运行库。字段顺序与类型见 [通信格式](core-protocol.md)，布局不兼容时提升版本号。

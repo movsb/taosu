@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
+	"reflect"
 )
 
 type shortWriter struct{ bytes.Buffer }
@@ -23,7 +23,7 @@ func TestFragmentedFrames(t *testing.T) {
 	if err := ReadFrame(reader, &got); err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(original, &got) {
+	if !reflect.DeepEqual(original, &got) {
 		t.Fatalf("%v", &got)
 	}
 	for n := 0; n < len(writer.Bytes()); n++ {
@@ -50,4 +50,46 @@ func TestRejectInvalidSizes(t *testing.T) {
 			t.Fatalf("accepted size %d", n)
 		}
 	}
+}
+
+func TestMalformedBodies(t *testing.T) {
+	request, err := Marshal(&Request{Version: Version, Sequence: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range [][]byte{append(append([]byte(nil), request...), 0), append([]byte{2}, request[1:]...)} {
+		if err := Unmarshal(body, new(Request)); err == nil {
+			t.Fatal("accepted invalid body")
+		}
+	}
+	request[len(request)-1] = 2
+	if err := Unmarshal(request, new(Request)); err == nil {
+		t.Fatal("accepted invalid bool")
+	}
+	if _, err := Marshal(&Request{Token: string([]byte{0xff})}); err == nil {
+		t.Fatal("accepted invalid UTF-8")
+	}
+	if _, err := Marshal(&Response{View: &View{Candidates: make([]*Candidate, 6)}}); err == nil {
+		t.Fatal("accepted too many candidates")
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	for _, m := range []any{&Request{Version: Version, Sequence: 1}, &Response{Version: Version, Sequence: 1, View: &View{Composition: "wq"}}} {
+		body, err := Marshal(m)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(body)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		for _, m := range []any{new(Request), new(Response)} {
+			if Unmarshal(data, m) == nil {
+				encoded, err := Marshal(m)
+				if err != nil || !bytes.Equal(data, encoded) {
+					t.Fatalf("non-canonical message: %x / %v", encoded, err)
+				}
+			}
+		}
+	})
 }
