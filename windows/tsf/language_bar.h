@@ -1,6 +1,6 @@
 #pragma once
 #include "com_ptr.h"
-#include "input_engine.h"
+#include "input_types.h"
 #include "module.h"
 #include <ctfutb.h>
 #include <functional>

@@ -1,48 +1,16 @@
 #pragma once
+#include "input_types.h"
 #include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace taosu {
-enum class Mode { Wubi, Pinyin, English };
-enum class Key {
-	Other,
-	Text,
-	Space,
-	Tab,
-	Enter,
-	Escape,
-	Backspace,
-	Up,
-	Down,
-	LeftShift,
-	RightShift
-};
-struct Candidate {
-	std::u16string text;
-	std::string remaining_code;
-	bool exact = true;
-};
-struct Event {
-	Key key = Key::Text;
-	char text = 0;
-	bool shortcut = false;
-	bool caps_lock = false;
-};
-struct Result {
-	bool handled = false;
-	std::u16string commit;
-	bool beep = false;
-	std::string hint = {};
-};
 // The host delivers LeftShift/RightShift only for a completed, solitary tap.
 // Text and candidate strings use UTF-16 to match Windows TSF text ranges.
 class InputEngine {
   public:
-	struct ModeState {
-		Mode current = Mode::Wubi, previous_chinese = Mode::Wubi;
-	};
+	using ModeState = InputModeState;
 	ModeState mode_state() const {
 		return {temporary_pinyin_ ? Mode::Wubi : mode_, previous_};
 	}

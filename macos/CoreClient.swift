@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 enum CoreOperation: UInt8 {
-	case authenticate, open, handle, deactivate, close, poll, reload, exclude, restoreMode, discard, shutdown, commit
+	case authenticate, open, handle, deactivate, close, poll, reload, exclude, restoreMode, discard, shutdown, commit, testKey
 }
 enum CoreKey: UInt8 {
 	case other, text, space, tab, enter, escape, backspace, up, down, leftShift, rightShift
@@ -119,7 +119,8 @@ final class CoreClient {
 			var enabled: Int32 = 1
 			guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0,
 				setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0,
-				fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0 else { throw CoreError(message: "无法配置核心连接") }
+				fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0,
+				fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else { throw CoreError(message: "无法配置核心连接") }
 			var address = sockaddr_in()
 			address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
 			address.sin_family = sa_family_t(AF_INET)

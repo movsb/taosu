@@ -11,3 +11,5 @@ xcrun swiftc -module-cache-path "$PWD/build/module-cache" \
 ./build/tests
 
 bash tests/core-client.sh
+
+bash tests/core-cpp-client.sh

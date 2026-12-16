@@ -7,7 +7,7 @@
 #include "key_tracker.h"
 #include "language_bar.h"
 #include "module.h"
-#include "session.h"
+#include "remote_session.h"
 #include <functional>
 #include <memory>
 #include <new>
@@ -55,7 +55,7 @@ class EditSession final : public ITfEditSession {
 struct ContextState {
 	ComPtr<ITfContext> context;
 	ComPtr<ITfComposition> composition;
-	std::unique_ptr<Session> session;
+	std::unique_ptr<RemoteSession> session;
 	RECT caret{0, 0, 1, 24};
 	uint64_t generation = 0;
 	DWORD layout_sink = TF_INVALID_COOKIE;
@@ -186,7 +186,7 @@ class TextService final : public ITfTextInputProcessorEx,
 	std::shared_ptr<ContextState> current_;
 	std::vector<std::weak_ptr<ContextState>> states_;
 	KeyTracker keys_;
-	InputEngine::ModeState saved_mode_;
+	InputModeState saved_mode_;
 	HRESULT request(const std::shared_ptr<ContextState> &state,
 					std::function<HRESULT(TfEditCookie)> action,
 					bool synchronous = false, bool read_only = false) {
@@ -241,6 +241,7 @@ class TextService final : public ITfTextInputProcessorEx,
 				set_input_attribute(state->context.get(), cookie, range.get());
 				selection_end(state->context.get(), cookie, range.get());
 				update_caret(state, cookie, range.get());
+				state->session->acknowledge_cleanup();
 				return S_OK;
 			}
 		} else if (!commit.empty()) {
@@ -292,6 +293,7 @@ class TextService final : public ITfTextInputProcessorEx,
 		}
 		if (range)
 			update_caret(state, cookie, range.get());
+		state->session->acknowledge_cleanup();
 		return S_OK;
 	}
 	void update_caret(const std::shared_ptr<ContextState> &state,
@@ -330,7 +332,7 @@ class TextService final : public ITfTextInputProcessorEx,
 	void finish(const std::shared_ptr<ContextState> &state) {
 		if (!state)
 			return;
-		saved_mode_ = state->session->engine().mode_state();
+		saved_mode_ = state->session->mode_state();
 		state->unadvise_layout();
 		auto result = state->session->deactivate();
 		request(state, [this, state, commit = std::move(result.commit)](
@@ -352,13 +354,8 @@ class TextService final : public ITfTextInputProcessorEx,
 			auto state = std::make_shared<ContextState>();
 			state->context = ComPtr<ITfContext>(context);
 			auto directory = module_directory(), user = user_directory();
-			state->session = std::make_unique<Session>(
-				directory / L"resources/wubi86_jidian.txt",
-				directory / L"resources/pinyin_simp.txt", user);
-			state->session->engine().restore_mode(saved_mode_);
-			state->session->set_query_service(std::make_shared<QueryService>(
-				directory / L"WubiExternalQuery.exe", directory / L"resources",
-				user));
+			state->session = std::make_unique<RemoteSession>(directory, user);
+			state->session->restore_mode(saved_mode_);
 			ComPtr<ITfSource> source;
 			if (SUCCEEDED(state->context.as(source)))
 				source->AdviseSink(IID_ITfTextLayoutSink,
@@ -413,12 +410,13 @@ class TextService final : public ITfTextInputProcessorEx,
 				window_->hide();
 			if (language_bar_)
 				language_bar_->set_mode(state->session->view().mode);
-			bool changed = state->session->poll_queries();
-			changed = state->session->poll_reload() || changed;
-			changed = state->session->poll_user_files() || changed;
-			state->session->save_if_due();
-			if (changed)
+			bool changed = state->session->poll();
+			if (changed) {
+				request(state, [this, state](TfEditCookie cookie) {
+					return render(state, cookie, {}, state->session->document_composition());
+				});
 				show(state);
+			}
 		} catch (...) { /* Keep the active dictionary and input available on I/O
 						   failure. */
 		}
@@ -427,8 +425,12 @@ class TextService final : public ITfTextInputProcessorEx,
 		if (!current_ || current_->context.get() != context)
 			return;
 		auto state = current_;
+		if (state->session->needs_cleanup()) {
+			request(state, [this, state](TfEditCookie cookie) { return render(state, cookie, {}, {}); }, true);
+			return;
+		}
 		if (state->session->view().composition.empty() &&
-			state->session->phase() == Session::Phase::Normal)
+			state->session->phase() == RemoteSession::Phase::Normal)
 			return;
 		request(
 			state,
@@ -814,7 +816,7 @@ class TextService final : public ITfTextInputProcessorEx,
 					++state->generation;
 					state->layout_pending = false;
 					state->composition.reset();
-					state->session->engine().discard();
+					state->session->discard();
 					(void)state->session->deactivate();
 					if (current_ == state && window_)
 						window_->hide();

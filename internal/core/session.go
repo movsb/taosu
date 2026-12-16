@@ -557,3 +557,21 @@ func (s *Session) Exclude(word, code string) error {
 	s.notice = "已删除"
 	return nil
 }
+
+// WantsEvent answers TSF's non-mutating key probe using the same session state.
+func (s *Session) WantsEvent(event Event) bool {
+	if event.Shortcut || event.CapsLock {
+		return false
+	}
+	if s.phase != Normal {
+		return true
+	}
+	if s.Engine.Mode() == English {
+		return false
+	}
+	composing := s.Engine.Code() != "" || s.Engine.TemporaryPinyin()
+	if event.Key == Text {
+		return composing || asciiLetter(event.Text) || strings.ContainsAny(event.Text, ",.?!:;\\()[]<>^_$~`\"'")
+	}
+	return composing && event.Key != Other
+}

@@ -22,7 +22,7 @@ void fill(HDC dc, RECT rect, COLORREF color) {
 	FillRect(dc, &rect, brush);
 	DeleteObject(brush);
 }
-std::wstring header(const Session::View &view) {
+std::wstring header(const CandidateView &view) {
 	auto value = !view.shows_header()
 					 ? std::wstring{}
 					 : std::wstring(L"造词 [") +
@@ -120,7 +120,7 @@ void CandidateWindow::hide() {
 	if (window_)
 		ShowWindow(window_, SW_HIDE);
 }
-void CandidateWindow::update(Session::View view, RECT caret) {
+void CandidateWindow::update(CandidateView view, RECT caret) {
 	if (view.notice != expired_hint_)
 		expired_hint_.clear();
 	if (!expired_hint_.empty() && view.notice == expired_hint_)

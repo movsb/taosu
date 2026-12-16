@@ -1,5 +1,6 @@
 #pragma once
 #include "dictionary.h"
+#include "candidate_view.h"
 #include "manual_readings.h"
 #include "query_service.h"
 #include "query_worker.h"
@@ -42,25 +43,7 @@ class Session {
 		return external_.words;
 	}
 	size_t choice_selected() const { return choice_selected_; }
-	struct View {
-		struct Row {
-			std::u16string text;
-			std::string hint;
-			bool selected = false;
-		};
-		Mode mode = Mode::Wubi;
-		std::u16string composition, phrase;
-		std::vector<Row> rows;
-		std::string notice;
-		size_t page = 0, total = 0;
-		bool busy = false;
-		bool deletion_allowed = false;
-		bool editing_phrase = false;
-		bool shows_header() const { return editing_phrase || !phrase.empty(); }
-		bool has_content() const {
-			return shows_header() || !rows.empty() || !notice.empty();
-		}
-	};
+	using View = CandidateView;
 	View view() const;
 	std::u16string document_composition() const;
 	bool wants_event(const Event &event) const;

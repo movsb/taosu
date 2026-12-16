@@ -37,6 +37,7 @@ func run() error {
 	directory := flag.String("data", filepath.Join(config, name), "用户词库目录")
 	query := flag.String("query", filepath.Join(filepath.Dir(executable), queryName), "扩展查询程序")
 	endpoint := flag.String("endpoint", "", "私有端点文件；默认按可执行文件内容区分")
+	printEndpoint := flag.Bool("print-endpoint", false, "向父进程私有标准输出打印启动记录")
 	flag.Parse()
 	if *endpoint == "" {
 		*endpoint, err = coreservice.EndpointPath(*directory, executable)
@@ -46,11 +47,14 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return coreservice.RunDaemon(ctx, coreservice.DaemonOptions{
+	options := coreservice.DaemonOptions{
 		Resources: *resources, Directory: *directory, EndpointPath: *endpoint,
 		Queries: core.ProcessQueries{Executable: *query, Resources: *resources, Directory: *directory},
-		Ready:   func(record coreservice.Endpoint) error { return json.NewEncoder(os.Stdout).Encode(record) },
-	})
+	}
+	if *printEndpoint {
+		options.Ready = func(record coreservice.Endpoint) error { return json.NewEncoder(os.Stdout).Encode(record) }
+	}
+	return coreservice.RunDaemon(ctx, options)
 }
 func main() {
 	if err := run(); err != nil {

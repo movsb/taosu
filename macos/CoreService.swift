@@ -24,6 +24,7 @@ enum CoreService {
 		let process = Process()
 		process.executableURL = executable
 		process.arguments = ["--resources", resources.path, "--data", dataDirectory.path, "--endpoint", endpoint.path]
+		process.standardInput = FileHandle.nullDevice
 		process.standardOutput = FileHandle.nullDevice
 		process.standardError = FileHandle.standardError
 		try process.run()

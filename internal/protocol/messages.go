@@ -17,6 +17,7 @@ const (
 	Discard
 	Shutdown
 	Commit
+	TestKey
 )
 
 type Mode uint8

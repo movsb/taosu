@@ -194,3 +194,24 @@ func TestReadingCombinationsAreLazy(t *testing.T) {
 		t.Fatal("did not detect combination overflow")
 	}
 }
+
+func TestTSFProbesDoNotMutateInput(t *testing.T) {
+	s := NewSession(testRuntime(t), nil, nil)
+	defer s.Close()
+	for _, event := range []Event{{Key: Text, Text: "w"}, {Key: Text, Text: ","}} {
+		if !s.WantsEvent(event) || !s.WantsEvent(event) || s.Engine.Code() != "" {
+			t.Fatal("key probe mutated input")
+		}
+	}
+	if s.WantsEvent(Event{Key: Space}) || s.WantsEvent(Event{Key: Text, Text: "c", Shortcut: true}) {
+		t.Fatal("unexpected interception")
+	}
+	sessionText(s, "wq")
+	if !s.WantsEvent(Event{Key: Space}) || s.Engine.Code() != "wq" {
+		t.Fatal("probe changed composition")
+	}
+	s.Handle(Event{Key: LeftShift})
+	if s.WantsEvent(Event{Key: Text, Text: "w"}) {
+		t.Fatal("English intercepted")
+	}
+}

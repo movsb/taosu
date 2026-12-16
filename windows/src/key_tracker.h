@@ -1,5 +1,5 @@
 #pragma once
-#include "input_engine.h"
+#include "input_types.h"
 #include <optional>
 namespace taosu {
 // Host supplies translated text/key, plus physical Shift identity on down/up.

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -10,14 +11,17 @@ import (
 )
 
 func TestRealQueryProcess(t *testing.T) {
-	name := "query"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	path := filepath.Join(t.TempDir(), name)
-	cmd := exec.Command("go", "build", "-o", path, "../../scripts/external-query")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build helper: %v\n%s", err, output)
+	path := os.Getenv("TAOSU_QUERY_EXECUTABLE")
+	if path == "" {
+		name := "query"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		path = filepath.Join(t.TempDir(), name)
+		cmd := exec.Command("go", "build", "-o", path, "../../scripts/external-query")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build helper: %v\n%s", err, output)
+		}
 	}
 	resources, directory := t.TempDir(), t.TempDir()
 	writeFixture(t, filepath.Join(resources, "wubi86_jidian.txt"), "你\twqiy\n好\tvbg\n")

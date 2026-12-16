@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cross-build the existing offline query service; this is not a registered TSF input method.
+# Cross-build the shared Go core, offline query helper and resources. TSF is built separately.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arch=${1:-amd64}
@@ -13,7 +13,9 @@ for dictionary in wubi86_jidian.txt pinyin_simp.txt; do
 done
 mkdir -p "$output/licenses" "$output/resources"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-external-query.sh "$output/WubiExternalQuery.exe"
+GOOS=windows GOARCH="$arch" CGO_ENABLED=0 GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-H=windowsgui' -o "$output/TaosuCore.exe" ./cmd/taosu-core
+shasum -a 256 "$output/TaosuCore.exe" | cut -d ' ' -f 1 > "$output/resources/CoreVersion.txt"
 cp wubi86_jidian.txt pinyin_simp.txt "$output/resources/"
 cp licenses/* "$output/licenses/"
 if [ -f cn_dicts/LICENSE ]; then cp cn_dicts/LICENSE "$output/licenses/rime-ice-LICENSE"; fi
-printf '已生成 Windows %s 查询程序：%s\n' "$arch" "$output"
+printf '已生成 Windows %s 共享核心与查询程序：%s\n' "$arch" "$output"

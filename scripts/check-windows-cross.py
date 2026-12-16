@@ -69,12 +69,13 @@ def main():
 	environment["ZIG_LOCAL_CACHE_DIR"] = str(ROOT / "build/zig-local-cache")
 	target = "x86_64-windows-gnu" if args.arch == "x64" else "aarch64-windows-gnu"
 	common = [zig, "c++", "-target", target, "-std=c++17", "-O2", "-fms-extensions",
-		"-DUNICODE", "-D_UNICODE", "-D_WIN32_WINNT=0x0a00", "-DNOMINMAX",
+		"-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0a00", "-DNOMINMAX",
 		"-I" + str(headers), "-I" + str(ROOT / "windows/src"), "-I" + str(ROOT / "windows/tsf"),
 		"-include", str(adapter)]
+	host = [ROOT / "windows/src" / (name + ".cpp") for name in ("core_client", "remote_session", "text", "json", "file_io", "key_tracker")]
 	core = sorted((ROOT / "windows/src").glob("*.cpp"))
 	native = sorted((ROOT / "windows/tsf").glob("*.cpp"))
-	libraries = ["-lole32", "-loleaut32", "-luuid", "-luser32", "-lgdi32", "-ladvapi32", "-lshell32"]
+	libraries = ["-lole32", "-loleaut32", "-luuid", "-luser32", "-lgdi32", "-ladvapi32", "-lshell32", "-lws2_32"]
 
 	def compile(name, sources, flags=()):
 		print(f"Cross-compiling {args.arch}: {name}", flush=True)
@@ -82,10 +83,11 @@ def main():
 		subprocess.run(common + list(map(str, sources)) + list(flags) + libraries + ["-o", name],
 			cwd=output, env=environment, check=True)
 
-	compile("Taosu.dll", core + native + [guids, ROOT / "windows/tsf/Taosu.def"], ["-shared"])
-	compile("taosu_benchmark.exe", core + [ROOT / "windows/tools/benchmark.cpp", guids])
-	compile("taosu_cli.exe", core + [ROOT / "windows/tools/core_cli.cpp", guids], ["-municode"])
+	compile("Taosu.dll", host + native + [guids, ROOT / "windows/tsf/Taosu.def"], ["-shared"])
+	compile("taosu_benchmark.exe", host + [ROOT / "windows/tools/benchmark.cpp", guids])
+	compile("taosu_cli.exe", host + [ROOT / "windows/tools/core_cli.cpp", guids], ["-municode"])
 	compile("taosu_tsf_dll_tests.exe", [ROOT / "windows/tests/tsf_dll_test.cpp", guids], ["-municode"])
+	compile("taosu_core_client_tests.exe", host + [ROOT / "windows/tests/core_client_test.cpp", guids], ["-municode"])
 	compile("taosu_language_bar_tests.exe", [ROOT / "windows/tests/language_bar_test.cpp", ROOT / "windows/tsf/language_bar.cpp", guids])
 	print(f"Compiled only; Windows runtime tests still required: {output}")
 	if args.package:
@@ -100,7 +102,8 @@ def package_preview(architecture, binaries):
 	with tempfile.TemporaryDirectory(prefix=".windows-preview-", dir=ROOT / "build") as temporary:
 		stage=Path(temporary)/f"taosu-windows-{architecture}-preview"
 		stage.mkdir()
-		shutil.copy2(query_package/"WubiExternalQuery.exe",stage/"WubiExternalQuery.exe")
+		for name in ("WubiExternalQuery.exe", "TaosuCore.exe"):
+			shutil.copy2(query_package/name,stage/name)
 		for directory in ("resources","licenses"):
 			shutil.copytree(query_package/directory,stage/directory)
 		zig=Path(shutil.which("zig")).resolve()
@@ -113,7 +116,7 @@ def package_preview(architecture, binaries):
 		if not zig_license: raise ValueError("missing Zig license")
 		notices["zig-LICENSE.txt"]=zig_license
 		for name,path in notices.items(): shutil.copy2(path,stage/"licenses"/name)
-		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe"):
+		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe","taosu_core_client_tests.exe"):
 			shutil.copy2(binaries/name,stage/name)
 		for name in ("register-windows.ps1","unregister-windows.ps1","install-windows.ps1","uninstall-windows.ps1","smoke-windows.ps1"):
 			shutil.copy2(ROOT/"scripts"/name,stage/name)

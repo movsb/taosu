@@ -155,7 +155,7 @@ func (s *Server) serveConnection(conn net.Conn) {
 					defer s.Stop()
 					fatal = true
 				}
-			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close, wire.Reload, wire.Exclude, wire.RestoreMode, wire.Discard, wire.Commit:
+			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close, wire.Reload, wire.Exclude, wire.RestoreMode, wire.Discard, wire.Commit, wire.TestKey:
 				session := sessions[request.Session]
 				if session == nil {
 					response.Error = "输入会话不存在"
@@ -164,12 +164,17 @@ func (s *Server) serveConnection(conn net.Conn) {
 				session.Poll()
 				var result core.Result
 				switch request.Operation {
-				case wire.Handle:
+				case wire.Handle, wire.TestKey:
 					if err := validateEvent(request.Event); err != nil {
 						response.Error = err.Error()
 						break
 					}
-					result = session.Handle(core.Event{Key: core.Key(request.Event.Key), Text: request.Event.Text, Shortcut: request.Event.Shortcut, CapsLock: request.Event.CapsLock})
+					event := core.Event{Key: core.Key(request.Event.Key), Text: request.Event.Text, Shortcut: request.Event.Shortcut, CapsLock: request.Event.CapsLock}
+					if request.Operation == wire.TestKey {
+						result.Handled = session.WantsEvent(event)
+					} else {
+						result = session.Handle(event)
+					}
 				case wire.Commit:
 					result = session.Commit()
 				case wire.Deactivate:

@@ -1,7 +1,8 @@
 ﻿param(
 	[ValidateSet('x64', 'ARM64')][string]$Architecture = 'x64',
 	[ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
-	[string]$QueryExecutable
+	[string]$QueryExecutable,
+	[string]$CoreExecutable
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -24,6 +25,15 @@ try {
 	Invoke-Checked { cmake --build $buildDirectory --config $Configuration }
 	Invoke-Checked { ctest --test-dir $buildDirectory -C $Configuration --output-on-failure }
 	New-Item -ItemType Directory -Force "$packageDirectory/resources", "$packageDirectory/licenses", "$staging/dictionaries/external", "$staging/dictionaries/cn_dicts" | Out-Null
+	$env:GOOS = 'windows'
+	$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
+	$env:CGO_ENABLED = '0'
+	if ($CoreExecutable) {
+		Copy-Item (Resolve-Path $CoreExecutable).Path "$packageDirectory/TaosuCore.exe"
+	} else {
+		Invoke-Checked { go build -trimpath -ldflags '-H=windowsgui' -o "$packageDirectory/TaosuCore.exe" ./cmd/taosu-core }
+	}
+	(Get-FileHash -Algorithm SHA256 "$packageDirectory/TaosuCore.exe").Hash.ToLower() | Set-Content -Encoding Ascii "$packageDirectory/resources/CoreVersion.txt"
 	if ($QueryExecutable) {
 		$helper = (Resolve-Path $QueryExecutable).Path
 		$bytes = [IO.File]::ReadAllBytes($helper)
@@ -44,12 +54,19 @@ try {
 		$env:CGO_ENABLED = '0'
 		Invoke-Checked { go build -o "$packageDirectory/WubiExternalQuery.exe" $staging }
 	}
+	foreach ($binary in @('TaosuCore.exe', 'WubiExternalQuery.exe')) {
+		$bytes = [IO.File]::ReadAllBytes((Join-Path $packageDirectory $binary))
+		if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) { throw "$binary 不是有效 PE 文件。" }
+		$offset = [BitConverter]::ToInt32($bytes, 60)
+		$machine = if ($Architecture -eq 'ARM64') { 0xaa64 } else { 0x8664 }
+		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw "$binary 的 PE 架构与目标不匹配。" }
+	}
 	if (Test-Path cn_dicts/LICENSE) { Copy-Item cn_dicts/LICENSE "$packageDirectory/licenses/rime-ice-LICENSE" }
 	Copy-Item wubi86_jidian.txt, pinyin_simp.txt "$packageDirectory/resources/"
 	Copy-Item licenses/* "$packageDirectory/licenses/"
 	Copy-Item "$buildDirectory/$Configuration/taosu_cli.exe", "$buildDirectory/$Configuration/taosu_benchmark.exe" $packageDirectory
 	Copy-Item "$buildDirectory/$Configuration/Taosu.dll" $packageDirectory
-	Copy-Item "$buildDirectory/$Configuration/taosu_tsf_dll_tests.exe", "$buildDirectory/$Configuration/taosu_language_bar_tests.exe" $packageDirectory
+	Copy-Item "$buildDirectory/$Configuration/taosu_tsf_dll_tests.exe", "$buildDirectory/$Configuration/taosu_language_bar_tests.exe", "$buildDirectory/$Configuration/taosu_core_client_tests.exe" $packageDirectory
 	Copy-Item scripts/register-windows.ps1, scripts/unregister-windows.ps1, scripts/install-windows.ps1, scripts/uninstall-windows.ps1, scripts/smoke-windows.ps1 $packageDirectory
 	@{ architecture = $Architecture; developmentSourcePath = $repo; experimental = $true; service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}' } | ConvertTo-Json | Set-Content -Encoding UTF8 "$packageDirectory/package.json"
 	Write-Host "已构建 TSF DLL、核心调试程序及查询程序：$packageDirectory（请先在测试虚拟机验证）"

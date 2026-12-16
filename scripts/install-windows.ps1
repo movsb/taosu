@@ -2,9 +2,11 @@
 $ErrorActionPreference = 'Stop'
 $service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}'
 $package = (Resolve-Path $PackageDirectory).Path
-foreach ($required in @('Taosu.dll', 'WubiExternalQuery.exe', 'resources/wubi86_jidian.txt', 'resources/pinyin_simp.txt', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) {
+foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'WubiExternalQuery.exe', 'resources/wubi86_jidian.txt', 'resources/pinyin_simp.txt', 'resources/CoreVersion.txt', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) {
 	if (!(Test-Path (Join-Path $package $required) -PathType Leaf)) { throw "缺少完整安装文件：$required" }
 }
+$coreIdentity = (Get-Content -Raw (Join-Path $package 'resources/CoreVersion.txt')).Trim()
+if ($coreIdentity -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -Algorithm SHA256 (Join-Path $package 'TaosuCore.exe')).Hash.ToLower() -ne $coreIdentity) { throw '共享核心版本摘要不匹配。' }
 $manifest = Get-Content -Raw (Join-Path $package 'package.json') | ConvertFrom-Json
 $architecture = (Get-ItemPropertyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name PROCESSOR_ARCHITECTURE)
 if ($architecture -ieq 'AMD64') { $architecture = 'X64' }
@@ -24,7 +26,7 @@ $stateBackup = $stateTemporary + '.bak'
 $registered = $false
 try {
 	New-Item -ItemType Directory $destination | Out-Null
-	foreach ($file in @('Taosu.dll', 'WubiExternalQuery.exe', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) { Copy-Item (Join-Path $package $file) $destination }
+	foreach ($file in @('Taosu.dll', 'TaosuCore.exe', 'WubiExternalQuery.exe', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) { Copy-Item (Join-Path $package $file) $destination }
 	foreach ($folder in @('resources', 'licenses')) {
 		if (Test-Path (Join-Path $package $folder) -PathType Container) { Copy-Item -Recurse (Join-Path $package $folder) $destination }
 	}

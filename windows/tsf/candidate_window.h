@@ -1,6 +1,6 @@
 #pragma once
 #include "module.h"
-#include "session.h"
+#include "candidate_view.h"
 #include <functional>
 #include <memory>
 namespace taosu::win {
@@ -8,7 +8,7 @@ class CandidateWindow : public std::enable_shared_from_this<CandidateWindow> {
   public:
 	~CandidateWindow();
 	bool create(std::function<void()> tick);
-	void update(Session::View view, RECT caret);
+	void update(CandidateView view, RECT caret);
 	void hide();
 	void disconnect();
 	HWND handle() const { return window_; }
@@ -25,7 +25,7 @@ class CandidateWindow : public std::enable_shared_from_this<CandidateWindow> {
 	int scale(int value) const;
 	int header_rows() const;
 	void update_fonts();
-	Session::View view_;
+	CandidateView view_;
 	ULONGLONG hint_deadline_ = 0;
 	std::string expired_hint_;
 	std::function<void()> tick_;
