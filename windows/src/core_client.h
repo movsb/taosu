@@ -31,6 +31,11 @@ struct CoreResponse {
 	InputModeState mode;
 	std::string view_bytes;
 };
+inline constexpr char restart_application_notice[] = "桃酥已更新，请重启当前应用以加载新版输入法";
+class CoreProtocolError : public std::runtime_error {
+public:
+	CoreProtocolError() : std::runtime_error(restart_application_notice) {}
+};
 class CoreRequestError : public std::runtime_error {
 	using std::runtime_error::runtime_error;
 };

@@ -22,6 +22,16 @@ static void await(RemoteSession &s) {
 }
 int client_main(int argc, char **argv) {
 	try {
+		if (argc == 4 && std::string(argv[1]) == "--mismatch") {
+			RemoteSession session(std::filesystem::u8path(argv[2]), std::filesystem::u8path(argv[3]));
+			CHECK(session.view().notice == restart_application_notice);
+			CHECK(session.needs_cleanup() && session.document_composition().empty());
+			CHECK(!session.wants_event({Key::Text, 'w'}));
+			auto result = session.handle({Key::Text, 'w'});
+			CHECK(!result.handled && result.commit.empty() && result.hint == restart_application_notice);
+			std::cout << "PASS: incompatible core prompts application restart without launching or retrying an old core\n";
+			return 0;
+		}
 		if (argc == 3 && std::string(argv[1]) == "--shutdown") {
 			CoreClient client(CoreEndpoint::parse(read_optional_file(std::filesystem::u8path(argv[2]))));
 			CoreRequest request; request.operation = CoreOperation::Shutdown; client.call(request); return 0;

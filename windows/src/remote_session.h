@@ -38,6 +38,7 @@ private:
 	std::string view_bytes_;
 	Phase phase_ = Phase::Normal;
 	bool cleanup_ = false;
+	bool restart_required_ = false;
 	InputModeState mode_;
 	void connect();
 	CoreResponse invoke(CoreRequest request);

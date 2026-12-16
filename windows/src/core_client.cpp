@@ -88,7 +88,9 @@ struct Decoder {
 };
 CoreResponse decode(const std::string &data, uint64_t sequence) {
 	Decoder d{data};
-	if (d.number(1) != 2 || d.number(4) != version || d.number(8) != sequence) throw std::runtime_error("核心响应版本或序号不匹配");
+	if (d.number(1) != 2) throw std::runtime_error("核心响应类型无效");
+	if (d.number(4) != version) throw CoreProtocolError();
+	if (d.number(8) != sequence) throw std::runtime_error("核心响应序号不匹配");
 	CoreResponse r;
 	r.session = d.number(8);
 	auto error = d.text();
@@ -147,7 +149,7 @@ struct CoreClient::State {
 CoreEndpoint CoreEndpoint::parse(const std::string &text) {
 	auto value = Json::parse(text);
 	const auto &o = value.object();
-	if (std::get<Json::Number>(o.at("version").value).text != "2") throw std::runtime_error("核心协议版本不兼容");
+	if (std::get<Json::Number>(o.at("version").value).text != "2") throw CoreProtocolError();
 	return {o.at("address").string(), o.at("token").string()};
 }
 CoreClient::CoreClient(const CoreEndpoint &endpoint) : state_(std::make_unique<State>()) {

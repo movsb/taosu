@@ -52,12 +52,13 @@ void start_service(const std::filesystem::path &installation, const std::filesys
 #endif
 }
 }
-RemoteSession::RemoteSession(std::filesystem::path installation, std::filesystem::path user) : installation_(std::move(installation)), user_(std::move(user)) { connect(); }
-RemoteSession::RemoteSession(CoreEndpoint endpoint) : endpoint_(std::move(endpoint)) { connect(); }
+RemoteSession::RemoteSession(std::filesystem::path installation, std::filesystem::path user) : installation_(std::move(installation)), user_(std::move(user)) { try { connect(); } catch (const CoreProtocolError &error) { failed(error); } }
+RemoteSession::RemoteSession(CoreEndpoint endpoint) : endpoint_(std::move(endpoint)) { try { connect(); } catch (const CoreProtocolError &error) { failed(error); } }
 RemoteSession::~RemoteSession() {
 	if (client_) { try { CoreRequest r; r.operation = CoreOperation::Close; r.session = session_; client_->call(r); } catch (...) {} }
 }
 void RemoteSession::connect() {
+	if (restart_required_) throw CoreProtocolError();
 	if (client_) return;
 	if (endpoint_) { client_ = std::make_unique<CoreClient>(*endpoint_); } else {
 		auto path = user_ / "tmp/core.json";
@@ -65,11 +66,11 @@ void RemoteSession::connect() {
 			auto endpoint = CoreEndpoint::parse(read_optional_file(path));
 			return std::make_unique<CoreClient>(endpoint);
 		};
-		try { client_ = existing(); } catch (...) {
+		try { client_ = existing(); } catch (const CoreProtocolError &) { throw; } catch (...) {
 			start_service(installation_, user_);
 			auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 			while (!client_ && std::chrono::steady_clock::now() < deadline) {
-				try { client_ = existing(); } catch (...) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+				try { client_ = existing(); } catch (const CoreProtocolError &) { throw; } catch (...) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
 			}
 			if (!client_) throw std::runtime_error("共享输入核心启动失败");
 		}
@@ -91,8 +92,9 @@ void RemoteSession::apply(const CoreResponse &response) {
 }
 void RemoteSession::failed(const std::exception &error) {
 	if (dynamic_cast<const CoreRequestError *>(&error)) { view_.notice = error.what(); return; }
+	restart_required_ = restart_required_ || dynamic_cast<const CoreProtocolError *>(&error);
 	cleanup_ = true; client_.reset(); session_ = 0; view_ = {}; marked_.clear(); view_bytes_.clear(); phase_ = Phase::Normal;
-	view_.mode = mode_.current; view_.notice = "输入核心连接中断，请重新输入";
+	view_.mode = mode_.current; view_.notice = restart_required_ ? restart_application_notice : "输入核心连接中断，请重新输入";
 }
 CoreResponse RemoteSession::invoke(CoreRequest request) {
 	connect(); request.session = session_;
