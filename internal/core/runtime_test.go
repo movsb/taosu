@@ -74,18 +74,25 @@ func TestRuntimeReloadAndFailure(t *testing.T) {
 		t.Fatal("reload did not recover")
 	}
 }
-func TestRuntimeAutomaticallyWatchesFiles(t *testing.T) {
+func TestRuntimeExternalChangesRequireManualReload(t *testing.T) {
 	r := testRuntime(t)
+	before := r.Snapshot()
 	writeFixture(t, filepath.Join(r.Directory, "manual.txt"), "你好\tni hao\n")
-	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "nihao")) == 1 })
+	writeFixture(t, filepath.Join(r.Directory, "frequencies.txt"), "你\t100\n")
 	writeFixture(t, filepath.Join(r.Directory, "settings.json"), "{\"mergePinyinIntoWubi\":false}")
-	awaitRuntime(t, func() bool { return !r.Snapshot().Report.Enabled })
-	if len(r.Lookup(Wubi, "wqvb")) != 0 || len(r.Lookup(Pinyin, "nihao")) != 1 {
-		t.Fatal("settings disabled wrong dictionaries")
+	// Let the idle worker run: external edits must not publish a new snapshot.
+	time.Sleep(150 * time.Millisecond)
+	if r.Snapshot() != before || len(r.Lookup(Pinyin, "nihao")) != 0 || r.Busy() {
+		t.Fatal("external edit was loaded without an explicit request")
+	}
+	r.RequestReload()
+	awaitRuntime(t, func() bool { return r.Snapshot() != before && !r.Busy() })
+	if r.Snapshot().Report.Enabled || r.Snapshot().User.Counts["你"] != 100 || len(r.Lookup(Pinyin, "nihao")) != 1 || len(r.Lookup(Wubi, "wqvb")) != 0 {
+		t.Fatal("manual reload did not apply dictionary, frequencies and settings")
 	}
 }
 
-func TestRuntimeWatchesReplacementAndRecreation(t *testing.T) {
+func TestRuntimeManualReloadAfterReplacementAndRecreation(t *testing.T) {
 	r := testRuntime(t)
 	path := filepath.Join(r.Directory, "manual.txt")
 	for _, record := range []string{"你好\tni hao\n", "你你\tni ni\n"} {
@@ -96,9 +103,10 @@ func TestRuntimeWatchesReplacementAndRecreation(t *testing.T) {
 		if record == "你你\tni ni\n" {
 			code = "nini"
 		}
+		r.RequestReload()
 		awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, code)) == 1 })
 	}
-	// Appending in place must also be detected after replacing the watched inode.
+	// Manual reload must reopen replaced, appended and recreated files.
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -107,14 +115,17 @@ func TestRuntimeWatchesReplacementAndRecreation(t *testing.T) {
 		t.Fatal(err)
 	}
 	file.Close()
+	r.RequestReload()
 	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haohao")) == 1 })
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	r.RequestReload()
 	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haohao")) == 0 })
 	if err := AtomicWrite(path, []byte("好你\thao ni\n")); err != nil {
 		t.Fatal(err)
 	}
+	r.RequestReload()
 	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haoni")) == 1 })
 }
 
@@ -122,7 +133,7 @@ func TestRuntimeScheduledUsageSave(t *testing.T) {
 	r := testRuntime(t)
 	r.Usage.Record("你")
 	// Bring the actual one-shot deadline forward; the worker must save without
-	// relying on another filesystem notification or a periodic ticker.
+	// relying on a manual reload or a periodic ticker.
 	r.Usage.mu.Lock()
 	r.Usage.lastRecord = time.Now().Add(-10*time.Minute + 50*time.Millisecond)
 	r.Usage.mu.Unlock()

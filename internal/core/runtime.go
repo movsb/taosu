@@ -10,19 +10,16 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"taosu/internal/filewatch"
 )
 
 type Snapshot struct {
 	Dictionary *Dictionary
 	User       *UserSnapshot
 	Report     MergeReport
-	Stamp      string
 }
 
 // Runtime shares immutable dictionary snapshots and user data across input sessions.
-// File watching, rebuilding and idle saves run off the key handling path.
+// Explicit reloads, input mutations and idle saves run off the key handling path.
 type Runtime struct {
 	Resources, Directory string
 	Usage                *UserStore
@@ -49,16 +46,7 @@ func NewRuntime(resources, directory string) (*Runtime, error) {
 	r.current.Store(snapshot)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
-	watcher, err := filewatch.New(r.watchedFiles())
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	// Cover changes between loading the first snapshot and arming native watches.
-	if stamp, err := r.stamp(); err != nil || stamp != snapshot.Stamp {
-		r.RequestReload()
-	}
-	go r.run(ctx, watcher)
+	go r.run(ctx)
 	return r, nil
 }
 func (r *Runtime) Busy() bool          { return r.reloading.Load() || len(r.queue) > 0 }
@@ -99,15 +87,15 @@ func (r *Runtime) RequestReload() {
 	default:
 	}
 }
-func (r *Runtime) watchedFiles() []string {
+func (r *Runtime) sourceFiles() []string {
 	return []string{
 		filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
 	}
 }
-func (r *Runtime) stamp() (string, error) {
+func (r *Runtime) sourceStamp() (string, error) {
 	var result strings.Builder
-	for _, path := range r.watchedFiles() {
+	for _, path := range r.sourceFiles() {
 		info, err := os.Stat(path)
 		if os.IsNotExist(err) {
 			fmt.Fprintln(&result, path, "missing")
@@ -121,7 +109,7 @@ func (r *Runtime) stamp() (string, error) {
 	return result.String(), nil
 }
 func (r *Runtime) load() (*Snapshot, error) {
-	stamp, err := r.stamp()
+	stamp, err := r.sourceStamp()
 	if err != nil {
 		return nil, err
 	}
@@ -148,8 +136,8 @@ func (r *Runtime) load() (*Snapshot, error) {
 		user.Issues = append(user.Issues, "无法读取设置，使用默认设置："+err.Error())
 	}
 	dictionary, report := MergeDictionary(base, user, enabled)
-	if after, err := r.stamp(); err != nil || after != stamp {
-		return nil, fmt.Errorf("加载时词库发生变化，稍后重试")
+	if after, err := r.sourceStamp(); err != nil || after != stamp {
+		return nil, fmt.Errorf("加载时词库发生变化，请再次手动重新加载词库")
 	}
 	if err := report.Write(filepath.Join(r.Directory, "tmp")); err != nil {
 		user.Issues = append(user.Issues, "无法写入合并报告："+err.Error())
@@ -157,11 +145,10 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err := AtomicWrite(filepath.Join(r.Directory, "tmp/dictionary-load-issues.log"), []byte(strings.Join(user.Issues, "\n"))); err != nil {
 		user.Issues = append(user.Issues, err.Error())
 	}
-	return &Snapshot{dictionary, user, report.Summary(), stamp}, nil
+	return &Snapshot{dictionary, user, report.Summary()}, nil
 }
-func (r *Runtime) run(ctx context.Context, watcher *filewatch.Watcher) {
+func (r *Runtime) run(ctx context.Context) {
 	defer close(r.done)
-	defer watcher.Close()
 	var saveTimer *time.Timer
 	var saveDue <-chan time.Time
 	defer func() {
@@ -200,15 +187,6 @@ func (r *Runtime) run(ctx context.Context, watcher *filewatch.Watcher) {
 					r.setError(err)
 					armSave(time.Minute)
 				}
-			}
-		case err := <-watcher.Errors:
-			r.setError(err)
-		case <-watcher.Events:
-			stamp, err := r.stamp()
-			if err != nil {
-				r.setError(err)
-			} else if stamp != r.Snapshot().Stamp {
-				r.RequestReload()
 			}
 		case <-r.queue:
 			r.reloading.Store(true)
@@ -255,7 +233,7 @@ func (r *Runtime) Exclude(word, code string) error {
 		return err
 	}
 	old := r.Snapshot()
-	r.current.Store(&Snapshot{old.Dictionary, user, old.Report, old.Stamp})
+	r.current.Store(&Snapshot{old.Dictionary, user, old.Report})
 	r.RequestReload()
 	return nil
 }
