@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"wubi/internal/filelock"
+	"taosu/internal/filelock"
 )
 
 func writeFixture(t *testing.T, path, text string) {

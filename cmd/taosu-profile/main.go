@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"time"
 
-	"wubi/internal/core"
+	"taosu/internal/core"
 )
 
 func memory(label string) {

@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"wubi/internal/filelock"
+	"taosu/internal/filelock"
 )
 
 type UserSnapshot struct {

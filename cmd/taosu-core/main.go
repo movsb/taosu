@@ -12,8 +12,8 @@ import (
 	"runtime"
 	"syscall"
 
-	"wubi/internal/core"
-	"wubi/internal/coreservice"
+	"taosu/internal/core"
+	"taosu/internal/coreservice"
 )
 
 func run() error {

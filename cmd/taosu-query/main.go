@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"wubi/internal/core"
-	"wubi/internal/unicodesearch"
+	"taosu/internal/core"
+	"taosu/internal/unicodesearch"
 )
 
 //go:embed dictionaries

@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"wubi/internal/core"
-	"wubi/internal/filelock"
-	"wubi/internal/protocol"
+	"taosu/internal/core"
+	"taosu/internal/filelock"
+	"taosu/internal/protocol"
 )
 
 type Endpoint struct {

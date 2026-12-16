@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"wubi/internal/core"
-	wire "wubi/internal/protocol"
+	"taosu/internal/core"
+	wire "taosu/internal/protocol"
 )
 
 func daemonFixture(t *testing.T) DaemonOptions {

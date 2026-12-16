@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"wubi/internal/core"
-	wire "wubi/internal/protocol"
+	"taosu/internal/core"
+	wire "taosu/internal/protocol"
 )
 
 const maxSessions = 128
