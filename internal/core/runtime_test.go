@@ -84,3 +84,54 @@ func TestRuntimeAutomaticallyWatchesFiles(t *testing.T) {
 		t.Fatal("settings disabled wrong dictionaries")
 	}
 }
+
+func TestRuntimeWatchesReplacementAndRecreation(t *testing.T) {
+	r := testRuntime(t)
+	path := filepath.Join(r.Directory, "manual.txt")
+	for _, record := range []string{"你好\tni hao\n", "你你\tni ni\n"} {
+		if err := AtomicWrite(path, []byte(record)); err != nil {
+			t.Fatal(err)
+		}
+		code := "nihao"
+		if record == "你你\tni ni\n" {
+			code = "nini"
+		}
+		awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, code)) == 1 })
+	}
+	// Appending in place must also be detected after replacing the watched inode.
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("好好\thao hao\n"); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haohao")) == 1 })
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haohao")) == 0 })
+	if err := AtomicWrite(path, []byte("好你\thao ni\n")); err != nil {
+		t.Fatal(err)
+	}
+	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "haoni")) == 1 })
+}
+
+func TestRuntimeScheduledUsageSave(t *testing.T) {
+	r := testRuntime(t)
+	r.Usage.Record("你")
+	// Bring the actual one-shot deadline forward; the worker must save without
+	// relying on another filesystem notification or a periodic ticker.
+	r.Usage.mu.Lock()
+	r.Usage.lastRecord = time.Now().Add(-10*time.Minute + 50*time.Millisecond)
+	r.Usage.mu.Unlock()
+	select {
+	case r.Usage.changed <- struct{}{}:
+	default:
+	}
+	awaitRuntime(t, func() bool {
+		user, err := LoadUser(r.Directory)
+		return err == nil && user.Counts["你"] == 1
+	})
+}

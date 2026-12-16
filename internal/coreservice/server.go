@@ -21,12 +21,13 @@ const maxSessions = 128
 const maxConnections = 128
 
 type Server struct {
-	token   string
-	lookup  core.Lookup
-	runtime *core.Runtime
-	queries core.Queries
-	Stop    func()
-	active  atomic.Int64
+	token    string
+	lookup   core.Lookup
+	runtime  *core.Runtime
+	queries  core.Queries
+	Stop     func()
+	active   atomic.Int64
+	activity chan struct{}
 }
 
 func New(token string, lookup core.Lookup) (*Server, error) {
@@ -36,7 +37,7 @@ func New(token string, lookup core.Lookup) (*Server, error) {
 	if lookup == nil {
 		return nil, fmt.Errorf("缺少词库查询实现")
 	}
-	return &Server{token: token, lookup: lookup}, nil
+	return &Server{token: token, lookup: lookup, activity: make(chan struct{}, 1)}, nil
 }
 
 // NewRuntimeServer uses one shared runtime for dictionaries, personal words and usage.
@@ -58,6 +59,13 @@ func NewRuntimeServer(token string, runtime *core.Runtime, queries ...core.Queri
 // Serve requires an explicit loopback listener. Cancellation closes active connections
 // and discards their composition; neither commits nor keys are replayed on reconnect.
 func (s *Server) ActiveConnections() int64 { return s.active.Load() }
+func (s *Server) connectionChanged(delta int64) {
+	s.active.Add(delta)
+	select {
+	case s.activity <- struct{}{}:
+	default:
+	}
+}
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	address, ok := listener.Addr().(*net.TCPAddr)
 	if !ok || !address.IP.IsLoopback() {
@@ -93,14 +101,14 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 			continue
 		}
 		connections.Store(conn, true)
-		s.active.Add(1)
+		s.connectionChanged(1)
 		if ctx.Err() != nil {
 			conn.Close()
 		}
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			defer func() { <-slots; s.active.Add(-1); connections.Delete(conn); conn.Close() }()
+			defer func() { <-slots; s.connectionChanged(-1); connections.Delete(conn); conn.Close() }()
 			s.serveConnection(conn)
 		}()
 	}

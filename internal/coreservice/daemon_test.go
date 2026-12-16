@@ -78,3 +78,45 @@ func TestDaemonIdleExit(t *testing.T) {
 		t.Fatal("idle exit did not occur")
 	}
 }
+
+func TestDaemonWaitsForLastConnectionBeforeIdleExit(t *testing.T) {
+	options := daemonFixture(t)
+	options.IdleTimeout = 80 * time.Millisecond
+	ready := make(chan Endpoint, 1)
+	options.Ready = func(e Endpoint) error { ready <- e; return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RunDaemon(ctx, options) }()
+	var endpoint Endpoint
+	select {
+	case endpoint = <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("startup timed out")
+	}
+	first, err := Connect(ctx, endpoint.Address, endpoint.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Connect(ctx, endpoint.Address, endpoint.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	first.Close()
+	select {
+	case err := <-done:
+		t.Fatal("exited with an active connection", err)
+	case <-time.After(3 * options.IdleTimeout):
+	}
+	second.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("did not exit after last connection closed")
+	}
+}

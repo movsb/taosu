@@ -173,6 +173,7 @@ type UserStore struct {
 	writeMu         sync.Mutex
 	counts, pending map[string]uint64
 	lastRecord      time.Time
+	changed         chan struct{}
 }
 
 func NewUserStore(directory string) (*UserStore, error) {
@@ -180,7 +181,7 @@ func NewUserStore(directory string) (*UserStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &UserStore{Directory: directory, counts: u.Counts, pending: make(map[string]uint64)}, nil
+	return &UserStore{Directory: directory, counts: u.Counts, pending: make(map[string]uint64), changed: make(chan struct{}, 1)}, nil
 }
 func saturatingAdd(a, b uint64) uint64 {
 	if b > math.MaxUint64-a {
@@ -197,6 +198,10 @@ func (s *UserStore) Record(word string) {
 	s.counts[word] = saturatingAdd(s.counts[word], 1)
 	s.pending[word] = saturatingAdd(s.pending[word], 1)
 	s.lastRecord = time.Now()
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
 }
 func (s *UserStore) Rank(candidates []Candidate, mode Mode, code string) {
 	if mode != Pinyin && !(mode == Wubi && len(code) == 4) {
@@ -236,11 +241,13 @@ func (s *UserStore) refreshCounts(counts map[string]uint64) {
 		s.counts[word] = saturatingAdd(s.counts[word], delta)
 	}
 }
-func (s *UserStore) SaveIfDue(now time.Time) error {
+func (s *UserStore) saveDelay(now time.Time) (time.Duration, bool) {
 	s.mu.Lock()
-	due := len(s.pending) > 0 && now.Sub(s.lastRecord) >= 10*time.Minute
-	s.mu.Unlock()
-	if !due {
+	defer s.mu.Unlock()
+	return 10*time.Minute - now.Sub(s.lastRecord), len(s.pending) > 0
+}
+func (s *UserStore) SaveIfDue(now time.Time) error {
+	if delay, pending := s.saveDelay(now); !pending || delay > 0 {
 		return nil
 	}
 	return s.Save()

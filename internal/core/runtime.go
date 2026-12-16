@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"taosu/internal/filewatch"
 )
 
 type Snapshot struct {
@@ -47,7 +49,16 @@ func NewRuntime(resources, directory string) (*Runtime, error) {
 	r.current.Store(snapshot)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
-	go r.run(ctx)
+	watcher, err := filewatch.New(r.watchedFiles())
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	// Cover changes between loading the first snapshot and arming native watches.
+	if stamp, err := r.stamp(); err != nil || stamp != snapshot.Stamp {
+		r.RequestReload()
+	}
+	go r.run(ctx, watcher)
 	return r, nil
 }
 func (r *Runtime) Busy() bool          { return r.reloading.Load() || len(r.queue) > 0 }
@@ -88,12 +99,15 @@ func (r *Runtime) RequestReload() {
 	default:
 	}
 }
-func (r *Runtime) stamp() (string, error) {
-	var result strings.Builder
-	for _, path := range []string{
+func (r *Runtime) watchedFiles() []string {
+	return []string{
 		filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
-	} {
+	}
+}
+func (r *Runtime) stamp() (string, error) {
+	var result strings.Builder
+	for _, path := range r.watchedFiles() {
 		info, err := os.Stat(path)
 		if os.IsNotExist(err) {
 			fmt.Fprintln(&result, path, "missing")
@@ -145,18 +159,51 @@ func (r *Runtime) load() (*Snapshot, error) {
 	}
 	return &Snapshot{dictionary, user, report.Summary(), stamp}, nil
 }
-func (r *Runtime) run(ctx context.Context) {
+func (r *Runtime) run(ctx context.Context, watcher *filewatch.Watcher) {
 	defer close(r.done)
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	defer watcher.Close()
+	var saveTimer *time.Timer
+	var saveDue <-chan time.Time
+	defer func() {
+		if saveTimer != nil {
+			saveTimer.Stop()
+		}
+	}()
+	armSave := func(delay time.Duration) {
+		if saveTimer == nil {
+			saveTimer = time.NewTimer(delay)
+		} else {
+			if !saveTimer.Stop() {
+				select {
+				case <-saveTimer.C:
+				default:
+				}
+			}
+			saveTimer.Reset(delay)
+		}
+		saveDue = saveTimer.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if err := r.Usage.SaveIfDue(time.Now()); err != nil {
-				r.setError(err)
+		case <-r.Usage.changed:
+			if delay, pending := r.Usage.saveDelay(time.Now()); pending {
+				armSave(delay)
 			}
+		case <-saveDue:
+			saveDue = nil
+			if delay, pending := r.Usage.saveDelay(time.Now()); pending {
+				if delay > 0 {
+					armSave(delay)
+				} else if err := r.Usage.Save(); err != nil {
+					r.setError(err)
+					armSave(time.Minute)
+				}
+			}
+		case err := <-watcher.Errors:
+			r.setError(err)
+		case <-watcher.Events:
 			stamp, err := r.stamp()
 			if err != nil {
 				r.setError(err)

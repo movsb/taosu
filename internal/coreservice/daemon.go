@@ -107,27 +107,31 @@ func RunDaemon(ctx context.Context, options DaemonOptions) (runErr error) {
 	defer func() { cancel(); <-watchDone }()
 	go func() {
 		defer close(watchDone)
-		interval := idle / 4
-		if interval > time.Second {
-			interval = time.Second
-		}
-		if interval < time.Millisecond {
-			interval = time.Millisecond
-		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		lastBusy := time.Now()
+		timer := time.NewTimer(idle)
+		defer timer.Stop()
+		var due <-chan time.Time = timer.C
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				if server.ActiveConnections() > 0 {
-					lastBusy = time.Now()
-				} else if time.Since(lastBusy) >= idle {
+			case <-server.activity:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				due = nil
+				if server.ActiveConnections() == 0 {
+					timer.Reset(idle)
+					due = timer.C
+				}
+			case <-due:
+				if server.ActiveConnections() == 0 {
 					cancel()
 					return
 				}
+				due = nil
 			}
 		}
 	}()
