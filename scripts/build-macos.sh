@@ -39,14 +39,9 @@ xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
 GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
-rm -f "$app/Contents/MacOS/Wubi" "$app/Contents/MacOS/WubiDictionaryBuilder"
 
 ./scripts/build-external-query.sh "$app/Contents/MacOS/WubiExternalQuery"
 codesign --force --sign - "$app/Contents/MacOS/WubiExternalQuery"
-# Remove the retired helper from app bundles built by an older version.
-rm -rf "$app/Contents/Helpers/ManualPhrase.app"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-# Retire only the former build artifact after the replacement is complete.
-rm -rf "$PWD/build/Wubi.app"
 echo "构建完成：$app"

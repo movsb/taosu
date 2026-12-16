@@ -193,7 +193,7 @@ Edge 候选窗闪烁的修复已部署，实际效果仍待确认；UI-less 游�
 菜单「打开用户词库目录」打开：
 
 ```text
-~/Library/Application Support/Wubi/
+~/Library/Application Support/桃酥/
 ├── manual.txt        # 用户添加词库
 ├── excluded.txt      # 可选排除表
 ├── frequencies.txt   # 个人词频
@@ -271,7 +271,7 @@ Edge 候选窗闪烁的修复已部署，实际效果仍待确认；UI-less 游�
 | 重新加载词库 | 修改 `manual.txt` 或 `settings.json` |
 | 重新构建并加载输入法 | 修改源码或内置词库 |
 
-更新日志位于 `~/Library/Logs/Wubi/reload.log`。首次安装或修改输入源注册信息后，仍可能需要注销登录。
+更新日志位于 `~/Library/Logs/桃酥/reload.log`。首次安装或修改输入源注册信息后，仍可能需要注销登录。
 
 卸载时，先在系统设置中移除「桃酥」输入源，再删除 `~/Library/Input Methods/桃酥.app`，最后注销登录。用户数据单独保留，可自行备份或删除。
 
@@ -281,7 +281,7 @@ Edge 候选窗闪烁的修复已部署，实际效果仍待确认；UI-less 游�
 
 **用户词条没有生效？** 确认保存到 `manual.txt`，词语和拼音之间使用 Tab，并点击「重新加载词库」。若拼音可输入而五笔不可输入，检查是否关闭了自动补充，或某个字缺少五笔编码。详细原因见 `tmp/dictionary-load-issues.log` 和 `tmp/dictionary-merge-report.md`。
 
-**菜单更新失败？** 查看 `~/Library/Logs/Wubi/reload.log`，确认本机源码目录仍存在、构建测试能通过。系统通知可能受通知设置或专注模式影响。
+**菜单更新失败？** 查看 `~/Library/Logs/桃酥/reload.log`，确认本机源码目录仍存在、构建测试能通过。系统通知可能受通知设置或专注模式影响。
 
 ## 词库来源
 

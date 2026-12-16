@@ -2,11 +2,11 @@ import Cocoa
 import InputMethodKit
 
 private enum CandidateColors {
-    static let primary = NSColor(name: NSColor.Name("WubiPrimary")) { appearance in
+    static let primary = NSColor(name: NSColor.Name("TaosuPrimary")) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(calibratedWhite: 0.78, alpha: 1) : .labelColor
     }
-    static let secondary = NSColor(name: NSColor.Name("WubiSecondary")) { appearance in
+    static let secondary = NSColor(name: NSColor.Name("TaosuSecondary")) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(calibratedWhite: 0.50, alpha: 1) : .secondaryLabelColor
     }
@@ -31,8 +31,8 @@ private final class CandidateBackgroundView: NSView {
 
 // Use the same text layout for drawing and hit testing, including wrapped candidates.
 private final class CandidateLabel: NSView {
-    static let candidateWord = NSAttributedString.Key("WubiCandidateWord")
-    static let candidateCode = NSAttributedString.Key("WubiCandidateCode")
+    static let candidateWord = NSAttributedString.Key("TaosuCandidateWord")
+    static let candidateCode = NSAttributedString.Key("TaosuCandidateCode")
     var onDelete: ((String, String?) -> Void)?
     private var chosenEntry: (word: String, code: String?)?
     private var menuClientPID: pid_t?
@@ -114,8 +114,8 @@ private final class CandidateLabel: NSView {
     }
 }
 
-@objc(WubiInputController)
-class WubiInputController: IMKInputController {
+@objc(TaosuInputController)
+class TaosuInputController: IMKInputController {
 	private let engine = RemoteEngine()
 	private var corePollTimer: Timer?
     private var manualKeyReleases = ManualKeyReleases()
@@ -166,7 +166,7 @@ class WubiInputController: IMKInputController {
     @objc private func rebuildAndReload(_ sender: Any?) {
         guard Self.reloadProcess == nil, let script = reloadScript else { return }
         do {
-            let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Wubi", isDirectory: true)
+            let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/桃酥", isDirectory: true)
             try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
             let log = logs.appendingPathComponent("reload.log")
             FileManager.default.createFile(atPath: log.path, contents: nil)

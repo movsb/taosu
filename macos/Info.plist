@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.movsb.inputmethod.Wubi</string>
+<key>CFBundleIdentifier</key><string>com.movsb.inputmethod.Taosu</string>
 <key>CFBundleName</key><string>桃酥</string>
 <key>CFBundleDisplayName</key><string>桃酥</string>
 <key>CFBundleExecutable</key><string>Taosu</string>
@@ -11,10 +11,10 @@
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSBackgroundOnly</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>InputMethodConnectionName</key><string>MovsbWubiConnection</string>
-<key>InputMethodServerControllerClass</key><string>WubiInputController</string>
+<key>InputMethodConnectionName</key><string>MovsbTaosuConnection</string>
+<key>InputMethodServerControllerClass</key><string>TaosuInputController</string>
 <key>tsInputMethodCharacterRepertoireKey</key><array><string>Hans</string></array>
-<key>TISInputSourceID</key><string>com.movsb.inputmethod.Wubi</string>
+<key>TISInputSourceID</key><string>com.movsb.inputmethod.Taosu</string>
 <key>TISIntendedLanguage</key><string>zh-Hans</string>
 <key>tsInputMethodIconFileKey</key><string>CookieTemplate.tiff</string>
 <key>TISIconIsTemplate</key><true/>

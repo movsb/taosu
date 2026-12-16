@@ -3,7 +3,7 @@ import Foundation
 enum CoreService {
 	static var dataDirectory: URL {
 		FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-			.appendingPathComponent("Wubi", isDirectory: true)
+			.appendingPathComponent("桃酥", isDirectory: true)
 	}
 	static func connect() throws -> CoreClient {
 		guard let executable = Bundle.main.url(forAuxiliaryExecutable: "TaosuCore"),

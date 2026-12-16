@@ -2,7 +2,7 @@ import Cocoa
 import Carbon
 import Darwin
 
-let identifier = "com.movsb.inputmethod.Wubi"
+let identifier = "com.movsb.inputmethod.Taosu"
 func fail(_ message: String) -> Never {
     fputs(message + "\n", stderr)
     exit(1)
@@ -33,7 +33,7 @@ enum InputSourceTool {
             notification.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             notification.arguments = arguments[1] == "notify-success"
                 ? ["-e", "display notification \"最新版本已启动，可以继续输入。\" with title \"桃酥重新加载成功\""]
-                : ["-e", "display notification \"请查看 ~/Library/Logs/Wubi/reload.log，更新流程已尝试恢复原输入法。\" with title \"桃酥重新加载失败\""]
+                : ["-e", "display notification \"请查看 ~/Library/Logs/桃酥/reload.log，更新流程已尝试恢复原输入法。\" with title \"桃酥重新加载失败\""]
             do {
                 try notification.run()
                 notification.waitUntilExit()
