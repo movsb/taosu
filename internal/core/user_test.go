@@ -1,0 +1,154 @@
+package core
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"wubi/internal/filelock"
+)
+
+func writeFixture(t *testing.T, path, text string) {
+	t.Helper()
+	if err := AtomicWrite(path, []byte(text)); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestUserFormatsAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, filepath.Join(dir, "excluded.txt"), "\ufeff#注释\r\n坏\n你\twq\n")
+	writeFixture(t, filepath.Join(dir, "manual.txt"), "桃酥\tTAO ' su # 读音\n")
+	writeFixture(t, filepath.Join(dir, "frequencies.txt"), "你\t3\n你\t2\n好\t-1\n")
+	u, err := LoadUser(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !u.Excluded("坏", "") || !u.Excluded("你", "wq") || u.Excluded("你", "wqiy") || u.Manual["桃酥"] != "tao su" || u.Counts["你"] != 3 || u.Counts["好"] != 0 {
+		t.Fatalf("%+v", u)
+	}
+	writeFixture(t, filepath.Join(dir, "manual.txt"), "桃酥\ttao su\n错误\n")
+	u, err = LoadUser(dir)
+	if err != nil || len(u.Manual) != 0 || len(u.Issues) != 1 {
+		t.Fatal(u, err)
+	}
+	store, err := NewUserStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddPhrase("你好", "ni hao"); err == nil {
+		t.Fatal("overwrote invalid existing manual file")
+	}
+	os.Remove(filepath.Join(dir, "manual.txt"))
+	if err := store.AddPhrase("你好", "NI'hao"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddPhrase("你好", "ni hao"); err == nil {
+		t.Fatal("duplicate manual word")
+	}
+	for _, pair := range [][2]string{{"ABC", "a b c"}, {"你好", "ni"}, {"你\n好", "ni hao"}, {"你好", "ni3 hao3"}} {
+		if err := store.AddPhrase(pair[0], pair[1]); err == nil {
+			t.Fatal("accepted invalid phrase", pair)
+		}
+	}
+	if err := store.Exclude("你好", "abcd"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Exclude("你好", "abcde"); err == nil {
+		t.Fatal("accepted invalid exclusion")
+	}
+}
+func TestFrequencyMergeAndFailureRecovery(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := NewUserStore(dir)
+	b, _ := NewUserStore(dir)
+	a.Record("你")
+	a.Record("你")
+	b.Record("你")
+	if err := a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Save(); err != nil {
+		t.Fatal(err)
+	}
+	u, err := LoadUser(dir)
+	if err != nil || u.Counts["你"] != 3 {
+		t.Fatal(u, err)
+	}
+	a.Record("好")
+	lock, err := filelock.Acquire(filepath.Join(dir, "tmp/frequencies.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Save(); err == nil {
+		t.Fatal("ignored held OS lock")
+	}
+	lock.Close()
+	if err := a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	u, _ = LoadUser(dir)
+	if u.Counts["你"] != 3 || u.Counts["好"] != 1 {
+		t.Fatal(u.Counts)
+	}
+	if err := a.Exclude("你", ""); err != nil {
+		t.Fatal(err)
+	}
+	a.Record("你")
+	if err := a.Save(); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "frequencies.txt"))
+	if strings.Contains(string(data), "你") {
+		t.Fatal(string(data))
+	}
+	if saturatingAdd(math.MaxUint64, 1) != math.MaxUint64 {
+		t.Fatal("overflow")
+	}
+}
+func TestUsageRankingAndIdleSave(t *testing.T) {
+	store, _ := NewUserStore(t.TempDir())
+	store.Record("你好")
+	store.Record("你好")
+	store.Record("拟")
+	values := []Candidate{{"你", "wq", true}, {"拟", "rn", true}, {"你好", "", false}}
+	store.Rank(values, Pinyin, "ni")
+	if values[0].Text != "拟" || values[2].Text != "你好" {
+		t.Fatal(values)
+	}
+	original := []Candidate{{"工", "", true}, {"拟", "", true}}
+	store.Rank(original, Wubi, "a")
+	if original[0].Text != "工" {
+		t.Fatal("short code reordered")
+	}
+	if err := store.SaveIfDue(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(store.Directory, "frequencies.txt")); !os.IsNotExist(err) {
+		t.Fatal("saved before idle deadline")
+	}
+	if err := store.SaveIfDue(time.Now().Add(11 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for j := 0; j < 100; j++ {
+				store.Record("并发")
+			}
+		}()
+	}
+	workers.Wait()
+	if err := store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := LoadUser(store.Directory)
+	if u.Counts["并发"] != 400 {
+		t.Fatal(u.Counts)
+	}
+}

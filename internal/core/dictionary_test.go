@@ -22,6 +22,9 @@ func TestDictionaryOrdering(t *testing.T) {
 	if len(p) != 1 || p[0].Text != "西安" || p[0].Exact {
 		t.Fatalf("syllable separation: %+v", p)
 	}
+	if trailing := d.Lookup(Pinyin, "xi'"); len(trailing) != 1 || trailing[0].Text != "西安" {
+		t.Fatal("trailing syllable boundary", trailing)
+	}
 	if len(d.Lookup(Pinyin, "xi'an")) != 1 {
 		t.Fatal("exact syllable match")
 	}

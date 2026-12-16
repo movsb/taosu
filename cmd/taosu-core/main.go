@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 
 	"wubi/internal/core"
 	"wubi/internal/coreservice"
@@ -20,18 +21,28 @@ import (
 )
 
 func run() error {
-	resources := flag.String("resources", ".", "基础词库目录")
-	flag.Parse()
-	dictionary, err := core.LoadDictionary(filepath.Join(*resources, "wubi86_jidian.txt"), filepath.Join(*resources, "pinyin_simp.txt"))
+	config, err := os.UserConfigDir()
 	if err != nil {
 		return err
 	}
+	name := "Taosu"
+	if runtime.GOOS == "darwin" {
+		name = "Wubi"
+	}
+	resources := flag.String("resources", ".", "基础词库目录")
+	directory := flag.String("data", filepath.Join(config, name), "用户词库目录")
+	flag.Parse()
+	shared, err := core.NewRuntime(*resources, *directory)
+	if err != nil {
+		return err
+	}
+	defer shared.Close()
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return err
 	}
 	token := hex.EncodeToString(secret)
-	server, err := coreservice.New(token, dictionary.Lookup)
+	server, err := coreservice.NewRuntimeServer(token, shared)
 	if err != nil {
 		return err
 	}

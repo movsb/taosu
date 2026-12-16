@@ -20,8 +20,9 @@ const maxSessions = 128
 const maxConnections = 128
 
 type Server struct {
-	token  string
-	lookup core.Lookup
+	token   string
+	lookup  core.Lookup
+	runtime *core.Runtime
 }
 
 func New(token string, lookup core.Lookup) (*Server, error) {
@@ -32,6 +33,19 @@ func New(token string, lookup core.Lookup) (*Server, error) {
 		return nil, fmt.Errorf("缺少词库查询实现")
 	}
 	return &Server{token: token, lookup: lookup}, nil
+}
+
+// NewRuntimeServer uses one shared runtime for dictionaries, personal words and usage.
+func NewRuntimeServer(token string, runtime *core.Runtime) (*Server, error) {
+	if runtime == nil {
+		return nil, fmt.Errorf("缺少共享运行时")
+	}
+	s, err := New(token, runtime.Lookup)
+	if err != nil {
+		return nil, err
+	}
+	s.runtime = runtime
+	return s, nil
 }
 
 // Serve requires an explicit loopback listener. Cancellation closes active connections
@@ -84,6 +98,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 }
 func (s *Server) serveConnection(conn net.Conn) {
 	sessions := make(map[uint64]*core.Engine)
+	snapshots := make(map[uint64]*core.Snapshot)
 	var sequence, nextID uint64
 	authenticated := false
 	for {
@@ -118,6 +133,10 @@ func (s *Server) serveConnection(conn net.Conn) {
 				}
 				nextID++
 				sessions[nextID] = core.NewEngine(s.lookup)
+				if s.runtime != nil {
+					sessions[nextID].OnConfirm(s.runtime.Usage.Record)
+					snapshots[nextID] = s.runtime.Snapshot()
+				}
 				response.Session = nextID
 				response.View = engineView(sessions[nextID], "")
 			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close:
@@ -125,6 +144,10 @@ func (s *Server) serveConnection(conn net.Conn) {
 				if engine == nil {
 					response.Error = "输入会话不存在"
 					break
+				}
+				if s.runtime != nil && snapshots[request.Session] != s.runtime.Snapshot() {
+					engine.Refresh()
+					snapshots[request.Session] = s.runtime.Snapshot()
 				}
 				var result core.Result
 				switch request.Operation {
@@ -139,6 +162,7 @@ func (s *Server) serveConnection(conn net.Conn) {
 				case wire.Close:
 					engine.Discard()
 					delete(sessions, request.Session)
+					delete(snapshots, request.Session)
 				}
 				response.Handled, response.Commit, response.Beep = result.Handled, result.Commit, result.Beep
 				response.View = engineView(engine, result.Hint)

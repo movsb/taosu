@@ -21,10 +21,12 @@ type dictionaryRow struct {
 // Dictionary is immutable after construction and can be shared by all sessions.
 // Prefix lookup starts at a binary search, rather than scanning the full dictionary.
 type Dictionary struct {
-	wubi, pinyin []dictionaryRow
-	reverse      map[string]string
-	readings     map[rune][]string
-	words        map[string]bool
+	wubi, pinyin      []dictionaryRow
+	reverse           map[string]string
+	readings          map[rune][]string
+	words             map[string]bool
+	merged            bool
+	completionWeights map[string]float64
 }
 
 func normalizedCode(text string, pinyin bool) (string, string) {
@@ -94,6 +96,13 @@ func ReadDictionary(wubi, pinyin io.Reader) (*Dictionary, error) {
 	if len(w) == 0 {
 		return nil, fmt.Errorf("没有有效的五笔词条")
 	}
+	return newDictionary(w, p), nil
+}
+func newDictionary(w, p []dictionaryRow) *Dictionary {
+	w = append([]dictionaryRow(nil), w...)
+	p = append([]dictionaryRow(nil), p...)
+	sort.SliceStable(w, func(i, j int) bool { return w[i].order < w[j].order })
+	sort.SliceStable(p, func(i, j int) bool { return p[i].order < p[j].order })
 	d := &Dictionary{wubi: w, pinyin: p, reverse: make(map[string]string), readings: make(map[rune][]string), words: make(map[string]bool)}
 	for _, row := range w {
 		d.words[row.text] = true
@@ -114,7 +123,7 @@ func ReadDictionary(wubi, pinyin io.Reader) (*Dictionary, error) {
 	for _, rows := range [][]dictionaryRow{w, p} {
 		sort.SliceStable(rows, func(i, j int) bool { return rows[i].code < rows[j].code })
 	}
-	return d, nil
+	return d
 }
 func LoadDictionary(wubi, pinyin string) (*Dictionary, error) {
 	w, err := os.Open(wubi)
@@ -153,7 +162,7 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 		return nil
 	}
 	pinyin := mode == Pinyin
-	code, spelling := normalizedCode(input, pinyin)
+	code, _ := normalizedCode(input, pinyin)
 	if code == "" || (!pinyin && len(code) > 4) {
 		return nil
 	}
@@ -164,7 +173,7 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 	separated := pinyin && strings.Contains(input, "'")
 	query := code
 	if separated {
-		query = spelling
+		query = input
 	}
 	key := func(row dictionaryRow) string {
 		if separated {
@@ -186,7 +195,17 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 		if ae != be {
 			return ae
 		}
-		if a.weight != b.weight {
+		weight := func(row dictionaryRow) float64 {
+			if !pinyin && d.merged && (key(row) != query || len(code) == 4) {
+				return d.completionWeights[row.text]
+			}
+			return row.weight
+		}
+		aw, bw := weight(a), weight(b)
+		if aw != bw {
+			return aw > bw
+		}
+		if ae && !pinyin && d.merged && len(code) == 4 && a.weight != b.weight {
 			return a.weight > b.weight
 		}
 		if !ae && len(ak) != len(bk) {

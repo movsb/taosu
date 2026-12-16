@@ -3,6 +3,7 @@ package coreservice
 import (
 	"context"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +148,63 @@ func TestProtocolVersion(t *testing.T) {
 	r := new(wire.Response)
 	if err := wire.ReadFrame(conn, r); err != nil || r.Error == "" {
 		t.Fatal(err, r)
+	}
+}
+
+func TestSharedRuntimeLearnsAcrossConnections(t *testing.T) {
+	resources, directory := t.TempDir(), t.TempDir()
+	if err := core.AtomicWrite(filepath.Join(resources, "wubi86_jidian.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AtomicWrite(filepath.Join(resources, "pinyin_simp.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := core.NewRuntime(resources, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	server, err := NewRuntimeServer(testToken, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, listener) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	client := connectTest(t, listener.Addr().String())
+	id := call(t, client, 0, wire.Open, nil).Session
+	call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.RightShift})
+	for _, c := range "ni" {
+		call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.Text, Text: string(c)})
+	}
+	result := call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.Text, Text: "2"})
+	if result.Commit != "拟" {
+		t.Fatal(result)
+	}
+	other := connectTest(t, listener.Addr().String())
+	otherID := call(t, other, 0, wire.Open, nil).Session
+	call(t, other, otherID, wire.Handle, &wire.KeyEvent{Key: wire.RightShift})
+	for _, c := range "ni" {
+		result = call(t, other, otherID, wire.Handle, &wire.KeyEvent{Key: wire.Text, Text: string(c)})
+	}
+	if result.View.Candidates[0].Text != "拟" {
+		t.Fatal("usage not shared across connections", result.View)
+	}
+	if err := runtime.Usage.Save(); err != nil {
+		t.Fatal(err)
+	}
+	user, err := core.LoadUser(directory)
+	if err != nil || user.Counts["拟"] != 1 {
+		t.Fatal(user, err)
 	}
 }
