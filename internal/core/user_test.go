@@ -152,3 +152,53 @@ func TestUsageRankingAndIdleSave(t *testing.T) {
 		t.Fatal(u.Counts)
 	}
 }
+
+func TestTypingDoesNotWaitForBackgroundIO(t *testing.T) {
+	store, err := NewUserStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Record("你")
+	store.writeMu.Lock()
+	defer store.writeMu.Unlock()
+	completed := make(chan struct{})
+	go func() {
+		store.Record("拟")
+		values := []Candidate{{Text: "你", Exact: true}, {Text: "拟", Exact: true}}
+		store.Rank(values, Pinyin, "ni")
+		close(completed)
+	}()
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("input blocked behind background disk I/O")
+	}
+}
+func TestRecordsDuringSaveAreNotLost(t *testing.T) {
+	store, err := NewUserStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Record("并发")
+	var workers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for j := 0; j < 1000; j++ {
+				store.Record("并发")
+			}
+		}()
+	}
+	if err := store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	workers.Wait()
+	if err := store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	user, err := LoadUser(store.Directory)
+	if err != nil || user.Counts["并发"] != 4001 {
+		t.Fatal(user, err)
+	}
+}

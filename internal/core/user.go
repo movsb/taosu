@@ -28,21 +28,21 @@ func (u *UserSnapshot) Excluded(word, code string) bool {
 	return u.ExcludedWords[word] || u.ExcludedCodes[word+"\t"+code]
 }
 func readUserLines(path string, consume func(string, string) error) error {
-	f, err := os.Open(path)
+	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("用户文件不是普通文件：%s", path)
 	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	s := bufio.NewScanner(f)
 	s.Buffer(make([]byte, 4096), 1024*1024)
 	for line := 1; s.Scan(); line++ {
@@ -170,6 +170,7 @@ func appendRecord(path, record string) error {
 type UserStore struct {
 	Directory       string
 	mu              sync.Mutex
+	writeMu         sync.Mutex
 	counts, pending map[string]uint64
 	lastRecord      time.Time
 }
@@ -211,10 +212,20 @@ func (s *UserStore) Rank(candidates []Candidate, mode Mode, code string) {
 		return s.counts[a.Text] > s.counts[b.Text]
 	})
 }
-func (s *UserStore) RefreshCounts(counts map[string]uint64) {
+
+// reloadCounts serializes disk snapshots with saves, without holding the input
+// mutex while reading. This prevents both stale usage publication and typing stalls.
+func (s *UserStore) reloadCounts() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	user, err := LoadUser(s.Directory)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refreshCounts(counts)
+	s.refreshCounts(user.Counts)
+	return nil
 }
 func (s *UserStore) refreshCounts(counts map[string]uint64) {
 	s.counts = make(map[string]uint64, len(counts))
@@ -227,15 +238,23 @@ func (s *UserStore) refreshCounts(counts map[string]uint64) {
 }
 func (s *UserStore) SaveIfDue(now time.Time) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.pending) == 0 || now.Sub(s.lastRecord) < 10*time.Minute {
+	due := len(s.pending) > 0 && now.Sub(s.lastRecord) >= 10*time.Minute
+	s.mu.Unlock()
+	if !due {
 		return nil
 	}
-	return s.save()
+	return s.Save()
 }
-func (s *UserStore) Save() error { s.mu.Lock(); defer s.mu.Unlock(); return s.save() }
-func (s *UserStore) save() error {
-	if len(s.pending) == 0 {
+func (s *UserStore) Save() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.mu.Lock()
+	pending := make(map[string]uint64, len(s.pending))
+	for word, delta := range s.pending {
+		pending[word] = delta
+	}
+	s.mu.Unlock()
+	if len(pending) == 0 {
 		return nil
 	}
 	lock, err := filelock.Acquire(filepath.Join(s.Directory, "tmp/frequencies.lock"))
@@ -247,7 +266,7 @@ func (s *UserStore) save() error {
 	if err != nil {
 		return err
 	}
-	for word, delta := range s.pending {
+	for word, delta := range pending {
 		current.Counts[word] = saturatingAdd(current.Counts[word], delta)
 	}
 	keys := make([]string, 0, len(current.Counts))
@@ -264,7 +283,17 @@ func (s *UserStore) save() error {
 	if err := AtomicWrite(filepath.Join(s.Directory, "frequencies.txt"), []byte(data.String())); err != nil {
 		return err
 	}
-	s.counts, s.pending = current.Counts, make(map[string]uint64)
+	s.mu.Lock()
+	for word, delta := range pending {
+		remaining := s.pending[word] - delta
+		if remaining == 0 {
+			delete(s.pending, word)
+		} else {
+			s.pending[word] = remaining
+		}
+	}
+	s.refreshCounts(current.Counts)
+	s.mu.Unlock()
 	return nil
 }
 func (s *UserStore) AddPhrase(word, reading string) error {
@@ -275,8 +304,8 @@ func (s *UserStore) AddPhrase(word, reading string) error {
 	if !ok || len(strings.Fields(normal)) != utf8.RuneCountInString(word) {
 		return fmt.Errorf("拼音音节数与汉字数不一致")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	lock, err := filelock.Acquire(filepath.Join(s.Directory, "tmp/manual.lock"))
 	if err != nil {
 		return err
@@ -298,8 +327,8 @@ func (s *UserStore) Exclude(word, code string) error {
 	if !validWord(word) || (code != "" && !validWubi(code)) {
 		return fmt.Errorf("无效词语或五笔编码")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	lock, err := filelock.Acquire(filepath.Join(s.Directory, "tmp/excluded.lock"))
 	if err != nil {
 		return err

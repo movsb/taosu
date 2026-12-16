@@ -170,14 +170,8 @@ func (r *Runtime) run(ctx context.Context) {
 			r.mutation.Lock()
 			if generation == r.generation.Load() {
 				if err == nil {
-					// Re-read under the usage mutex, so an intervening save cannot
-					// replace fresh counts with a stale pre-save snapshot.
-					r.Usage.mu.Lock()
-					fresh, usageErr := LoadUser(r.Directory)
-					if usageErr == nil {
-						r.Usage.refreshCounts(fresh.Counts)
-					}
-					r.Usage.mu.Unlock()
+					// Disk I/O is serialized separately from Record/Rank.
+					usageErr := r.Usage.reloadCounts()
 					if usageErr == nil {
 						r.current.Store(snapshot)
 					} else {
