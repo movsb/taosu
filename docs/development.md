@@ -23,7 +23,7 @@
 | `TaosuCore` / `TaosuCore.exe` | 当前用户共享的 Go 词库、输入会话、造词、调频与后台任务 |
 | `WubiExternalQuery` / `.exe` | Go 离线扩展与 Unicode 查询子进程，由核心负责启动和取消 |
 
-两端只保留系统集成和二进制客户端，业务规则及其测试集中在 `internal/core`。服务端位于 `internal/coreservice`，没有第三方依赖、代码生成器或 `protoc`。协议的字段、版本和失败语义见 [通信格式](core-protocol.md)。
+两端只保留系统集成和二进制客户端，业务规则及其测试集中在 `internal/core`。命令入口位于 `cmd/taosu-core`、`cmd/taosu-query` 和 `cmd/taosu-profile`，`scripts` 仅存放构建与维护脚本。服务端位于 `internal/coreservice`，没有第三方依赖、代码生成器或 `protoc`。协议的字段、版本和失败语义见 [通信格式](core-protocol.md)。
 
 客户端按安装包的 `CoreVersion.txt` 找到当前版本服务。该文件记录核心可执行文件的 SHA-256；不同安装版本可以并存，OS 文件锁保证同版本仅有一个服务。服务只监听随机 loopback 端口，凭证保存在用户目录的私有 `tmp/core-v2-<摘要>.json`，不能记录到公开日志或命令行。
 

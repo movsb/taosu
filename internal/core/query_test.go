@@ -18,7 +18,7 @@ func TestRealQueryProcess(t *testing.T) {
 			name += ".exe"
 		}
 		path = filepath.Join(t.TempDir(), name)
-		cmd := exec.Command("go", "build", "-o", path, "../../scripts/external-query")
+		cmd := exec.Command("go", "build", "-o", path, "../../cmd/taosu-query")
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build helper: %v\n%s", err, output)
 		}

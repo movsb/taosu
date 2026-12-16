@@ -6,9 +6,9 @@ shopt -s nullglob
 mkdir -p build
 staging=$(mktemp -d "$PWD/build/.external-query.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
-cp scripts/external-query/main.go "$staging/"
+cp cmd/taosu-query/main.go "$staging/"
 mkdir -p "$staging/dictionaries/external" "$staging/dictionaries/cn_dicts"
-cp scripts/external-query/dictionaries/README.md "$staging/dictionaries/"
+cp cmd/taosu-query/dictionaries/README.md "$staging/dictionaries/"
 for dict in wubi*.txt; do
   if [ "$dict" != wubi86_jidian.txt ]; then
     cp "$dict" "$staging/dictionaries/external/"

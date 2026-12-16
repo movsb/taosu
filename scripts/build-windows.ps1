@@ -43,8 +43,8 @@ try {
 		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw '查询程序的 PE 架构与目标不匹配。' }
 		Copy-Item $helper "$packageDirectory/WubiExternalQuery.exe"
 	} else {
-		Copy-Item scripts/external-query/main.go $staging
-		Copy-Item scripts/external-query/dictionaries/README.md "$staging/dictionaries/"
+		Copy-Item cmd/taosu-query/main.go $staging
+		Copy-Item cmd/taosu-query/dictionaries/README.md "$staging/dictionaries/"
 		Get-ChildItem -Path . -Filter 'wubi*.txt' | Where-Object Name -ne 'wubi86_jidian.txt' | Copy-Item -Destination "$staging/dictionaries/external/"
 		if (Test-Path cn_dicts) {
 			Get-ChildItem cn_dicts -Filter '*.txt' | Copy-Item -Destination "$staging/dictionaries/cn_dicts/"
