@@ -64,6 +64,23 @@ for _ in 0..<100 {
 durations.sort()
 print(String(format: "PASS: Swift ↔ Go binary protocol, sessions, composition, Unicode, phrase saving; three-key sequence p50 %.2f ms, p99 %.2f ms", durations[50], durations[99]))
 
+// Closing a connection must not replay its last key, but persistent mode survives.
+var recoveringConnection: CoreClient?
+let recovering = RemoteEngine {
+	let connected = try CoreClient(endpoint: endpoint)
+	recoveringConnection = connected
+	return connected
+}
+_ = recovering.handle(InputKey(code: 60, isModifierChange: true, rightShiftDown: true))
+_ = recovering.handle(InputKey(code: 60, isModifierChange: true))
+check(recovering.view.mode == 1, "recovery fixture starts in Pinyin")
+recoveringConnection?.close()
+let dropped = recovering.handle(InputKey(text: "n", code: 0))
+check(!dropped.handled && recovering.code.isEmpty && recovering.view.mode == 1, "failed key clears composition and preserves mode")
+_ = recovering.handle(InputKey(text: "i", code: 0))
+check(recovering.view.mode == 1 && recovering.code == "i", "new session restores mode without replaying n")
+_ = recovering.deactivate()
+
 // Exercise the production native adapter, including physical modifier tracking.
 var tracker = NativeKeyTracker()
 check(tracker.normalize(InputKey(code: 56, isModifierChange: true, leftShiftDown: true)) == nil, "Shift down")

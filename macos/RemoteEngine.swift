@@ -62,6 +62,7 @@ final class RemoteEngine {
 	static let pageSize = 5
 	private var client: CoreClient?
 	private var session: UInt64 = 0
+	private var savedMode: (current: UInt8, previous: UInt8) = (0, 0)
 	private var tracker = NativeKeyTracker()
 	private(set) var view = CoreView()
 	private let connector: () throws -> CoreClient
@@ -86,11 +87,13 @@ final class RemoteEngine {
 			let response = try connected.request(.open)
 			guard response.session != 0, let initial = response.view else { throw CoreError(message: "核心会话创建失败") }
 			client = connected; session = response.session; view = initial
+			let restored = try connected.request(.restoreMode, session: session, mode: savedMode.current, previousMode: savedMode.previous)
+			if let next = restored.view { view = next }
 			return connected
 		} catch { connected.close(); throw error }
 	}
 	private func apply(_ response: CoreResponse, includeHint: Bool = true) -> [CoreEffect] {
-		if let next = response.view { view = next }
+		if let next = response.view { view = next; savedMode = (next.persistentMode, next.previousMode) }
 		var effects: [CoreEffect] = []
 		if !response.commit.isEmpty { effects.append(.insert(response.commit)) }
 		effects.append(.refresh)
@@ -101,6 +104,7 @@ final class RemoteEngine {
 	private func failed(_ error: Error) -> [CoreEffect] {
 		if error is CoreRequestError { return [.hint(error.localizedDescription), .beep] }
 		client?.close(); client = nil; session = 0; view = CoreView(); tracker.reset()
+		view.mode = savedMode.current; view.persistentMode = savedMode.current; view.previousMode = savedMode.previous
 		NSLog("输入核心连接失败：%@", error.localizedDescription)
 		return [.refresh, .hint("输入核心连接中断，请重新输入"), .beep]
 	}
