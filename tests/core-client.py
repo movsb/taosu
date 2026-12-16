@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the production C++ proxy against an isolated Go service installation."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -25,7 +24,6 @@ def main():
 	try:
 		shutil.copy2(args.core, install / ("TaosuCore" + executable_suffix))
 		shutil.copy2(args.query, install / ("TaosuQuery" + executable_suffix))
-		(resources / "CoreVersion.txt").write_text(hashlib.sha256(args.core.read_bytes()).hexdigest() + "\n")
 		(resources / "wubi86_jidian.txt").write_text("你\twq\n好\tvbg\n", encoding="utf-8")
 		(resources / "pinyin_simp.txt").write_text("你\tni\n好\thao\n", encoding="utf-8")
 		user = root / "user"
@@ -39,7 +37,7 @@ def main():
 				raise AssertionError(result.stdout + result.stderr)
 			print("PASS: C++ CLI uses the Go service for Unicode search and tone conversion")
 	finally:
-		for endpoint in root.glob("**/core-v2-*.json"):
+		for endpoint in root.glob("**/tmp/core.json"):
 			subprocess.run([str(args.client.resolve()), "--shutdown", str(endpoint)], capture_output=True, timeout=5)
 		# A Windows executable stays locked briefly while the daemon flushes usage.
 		deadline = time.monotonic() + 5

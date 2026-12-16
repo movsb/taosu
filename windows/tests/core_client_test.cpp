@@ -31,9 +31,7 @@ int client_main(int argc, char **argv) {
 		if (argc == 4) {
 			auto installation = std::filesystem::u8path(argv[2]), user = std::filesystem::u8path(argv[3]);
 			RemoteSession bootstrap(installation, user);
-			auto identity = read_optional_file(installation / "resources/CoreVersion.txt");
-			while (!identity.empty() && (identity.back() == '\r' || identity.back() == '\n')) identity.pop_back();
-			endpoint_path = user / "tmp" / ("core-v2-" + identity + ".json");
+			endpoint_path = user / "tmp/core.json";
 		} else endpoint_path = std::filesystem::u8path(argv[1]);
 		auto endpoint = CoreEndpoint::parse(read_optional_file(endpoint_path));
 		RemoteSession first(endpoint), second(endpoint);

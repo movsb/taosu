@@ -26,17 +26,17 @@ std::wstring quoted(const std::wstring &text) {
 	result.append(backslashes * 2, L'\\'); result += L'"'; return result;
 }
 #endif
-void start_service(const std::filesystem::path &installation, const std::filesystem::path &user, const std::filesystem::path &endpoint) {
+void start_service(const std::filesystem::path &installation, const std::filesystem::path &user) {
 #ifdef _WIN32
 	auto executable = installation / L"TaosuCore.exe";
-	std::wstring command = quoted(executable.wstring()) + L" --resources " + quoted((installation / L"resources").wstring()) + L" --data " + quoted(user.wstring()) + L" --endpoint " + quoted(endpoint.wstring());
+	std::wstring command = quoted(executable.wstring()) + L" --resources " + quoted((installation / L"resources").wstring()) + L" --data " + quoted(user.wstring());
 	STARTUPINFOW startup{}; startup.cb = sizeof(startup);
 	PROCESS_INFORMATION process{};
 	if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, installation.c_str(), &startup, &process)) throw std::runtime_error("无法启动共享输入核心");
 	CloseHandle(process.hThread); CloseHandle(process.hProcess);
 #else
 	auto executable = installation / "TaosuCore";
-	std::vector<std::string> arguments{executable.string(), "--resources", (installation / "resources").string(), "--data", user.string(), "--endpoint", endpoint.string()};
+	std::vector<std::string> arguments{executable.string(), "--resources", (installation / "resources").string(), "--data", user.string()};
 	std::vector<char *> argv;
 	for (auto &argument : arguments) argv.push_back(argument.data()); argv.push_back(nullptr);
 	posix_spawn_file_actions_t actions;
@@ -60,16 +60,13 @@ RemoteSession::~RemoteSession() {
 void RemoteSession::connect() {
 	if (client_) return;
 	if (endpoint_) { client_ = std::make_unique<CoreClient>(*endpoint_); } else {
-		auto identity = read_optional_file(installation_ / "resources/CoreVersion.txt");
-		while (!identity.empty() && (identity.back() == '\r' || identity.back() == '\n')) identity.pop_back();
-		if (identity.size() != 64 || identity.find_first_not_of("0123456789abcdef") != std::string::npos) throw std::runtime_error("共享核心版本标识无效");
-		auto path = user_ / "tmp" / ("core-v2-" + identity + ".json");
+		auto path = user_ / "tmp/core.json";
 		auto existing = [&] {
 			auto endpoint = CoreEndpoint::parse(read_optional_file(path));
 			return std::make_unique<CoreClient>(endpoint);
 		};
 		try { client_ = existing(); } catch (...) {
-			start_service(installation_, user_, path);
+			start_service(installation_, user_);
 			auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 			while (!client_ && std::chrono::steady_clock::now() < deadline) {
 				try { client_ = existing(); } catch (...) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }

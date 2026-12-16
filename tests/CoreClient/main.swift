@@ -5,10 +5,10 @@ func check(_ condition: Bool, _ message: String) {
 }
 let args = CommandLine.arguments
 precondition(args.count == 5, "usage: core-client-test CORE RESOURCES USER QUERY")
-let endpointURL = URL(fileURLWithPath: args[3]).appendingPathComponent("endpoint.json")
+let endpointURL = URL(fileURLWithPath: args[3]).appendingPathComponent("tmp/core.json")
 let process = Process()
 process.executableURL = URL(fileURLWithPath: args[1])
-process.arguments = ["--resources", args[2], "--data", args[3], "--query", args[4], "--endpoint", endpointURL.path]
+process.arguments = ["--resources", args[2], "--data", args[3], "--query", args[4]]
 process.standardOutput = FileHandle.nullDevice
 try process.run()
 defer {

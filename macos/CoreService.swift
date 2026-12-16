@@ -7,15 +7,10 @@ enum CoreService {
 	}
 	static func connect() throws -> CoreClient {
 		guard let executable = Bundle.main.url(forAuxiliaryExecutable: "TaosuCore"),
-			let resources = Bundle.main.resourceURL,
-			let versionURL = Bundle.main.url(forResource: "CoreVersion", withExtension: "txt") else {
+			let resources = Bundle.main.resourceURL else {
 			throw CoreError(message: "安装包缺少共享输入核心")
 		}
-		let instance = try String(contentsOf: versionURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-		guard instance.count == 64, instance.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-			throw CoreError(message: "核心版本标识无效")
-		}
-		let endpoint = dataDirectory.appendingPathComponent("tmp/core-v2-" + instance + ".json")
+		let endpoint = dataDirectory.appendingPathComponent("tmp/core.json")
 		func existing() throws -> CoreClient {
 			let record = try JSONDecoder().decode(CoreEndpoint.self, from: Data(contentsOf: endpoint))
 			return try CoreClient(endpoint: record)
@@ -23,7 +18,7 @@ enum CoreService {
 		if let client = try? existing() { return client }
 		let process = Process()
 		process.executableURL = executable
-		process.arguments = ["--resources", resources.path, "--data", dataDirectory.path, "--endpoint", endpoint.path]
+		process.arguments = ["--resources", resources.path, "--data", dataDirectory.path]
 		process.standardInput = FileHandle.nullDevice
 		process.standardOutput = FileHandle.nullDevice
 		process.standardError = FileHandle.standardError

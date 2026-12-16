@@ -26,7 +26,6 @@ try {
 	New-Item -ItemType Directory -Force "$fixture/resources", "$userDirectory/external" | Out-Null
 	Copy-Item $core "$fixture/TaosuCore.exe"
 	Copy-Item (Join-Path $package 'TaosuQuery.exe') "$fixture/TaosuQuery.exe"
-	Copy-Item (Join-Path $package 'resources/CoreVersion.txt') "$fixture/resources/CoreVersion.txt"
 	$utf8 = [Text.UTF8Encoding]::new($false)
 	[IO.File]::WriteAllText("$fixture/resources/wubi86_jidian.txt", "你`twq`n好`tvbg`n", $utf8)
 	[IO.File]::WriteAllText("$fixture/resources/pinyin_simp.txt", "你`tni`n好`thao`n", $utf8)
@@ -50,7 +49,7 @@ try {
 	Write-Host '本测试没有注册输入法；实际应用输入还需单独验证。'
 } finally {
 	if (Test-Path $temporary) {
-		Get-ChildItem -Recurse -Path $temporary -Filter 'core-v2-*.json' | ForEach-Object {
+		Get-ChildItem -Recurse -Path $temporary -Filter 'core.json' | ForEach-Object {
 			& (Join-Path $package 'taosu_core_client_tests.exe') --shutdown $_.FullName
 		}
 	}

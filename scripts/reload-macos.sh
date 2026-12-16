@@ -50,6 +50,7 @@ recover() {
 			exit "$status"
 		fi
 	fi
+	"$installed/Contents/MacOS/TaosuCore" --resources "$installed/Contents/Resources" --activate
 	./build/input-source register "$installed"
 	open -g "$installed"
 	./build/input-source select "$original"
@@ -64,6 +65,7 @@ trap 'recover "${1:-}"' ERR
 mv "$installed" "$backup"
 mv "$staging/桃酥.app" "$destination"
 codesign --verify --strict "$destination"
+"$destination/Contents/MacOS/TaosuCore" --resources "$destination/Contents/Resources" --activate
 ./build/input-source register "$destination"
 open -g "$destination"
 ./build/input-source select "$original"

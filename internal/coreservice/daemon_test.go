@@ -21,7 +21,7 @@ func daemonFixture(t *testing.T) DaemonOptions {
 	if err := core.AtomicWrite(filepath.Join(resources, "pinyin_simp.txt"), []byte("你\tni\n")); err != nil {
 		t.Fatal(err)
 	}
-	return DaemonOptions{Resources: resources, Directory: data, EndpointPath: filepath.Join(data, "tmp/core-test.json"), IdleTimeout: 100 * time.Millisecond}
+	return DaemonOptions{Resources: resources, Directory: data, IdleTimeout: 100 * time.Millisecond}
 }
 func TestDaemonSingletonAndAuthenticatedShutdown(t *testing.T) {
 	options := daemonFixture(t)
@@ -41,7 +41,7 @@ func TestDaemonSingletonAndAuthenticatedShutdown(t *testing.T) {
 	if err := RunDaemon(ctx, options); err != nil {
 		t.Fatal("contending launch", err)
 	}
-	if info, err := os.Stat(options.EndpointPath); err != nil {
+	if info, err := os.Stat(EndpointPath(options.Directory)); err != nil {
 		t.Fatal(err)
 	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		t.Fatal("credentials are readable by other users")
@@ -62,7 +62,7 @@ func TestDaemonSingletonAndAuthenticatedShutdown(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("daemon did not shut down")
 	}
-	if _, err := os.Stat(options.EndpointPath); !os.IsNotExist(err) {
+	if _, err := os.Stat(EndpointPath(options.Directory)); !os.IsNotExist(err) {
 		t.Fatal("stale endpoint was not removed", err)
 	}
 }

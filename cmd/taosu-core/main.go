@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"taosu/internal/core"
 	"taosu/internal/coreservice"
@@ -36,19 +37,20 @@ func run() error {
 	resources := flag.String("resources", ".", "基础词库目录")
 	directory := flag.String("data", filepath.Join(config, name), "用户词库目录")
 	query := flag.String("query", filepath.Join(filepath.Dir(executable), queryName), "扩展查询程序")
-	endpoint := flag.String("endpoint", "", "私有端点文件；默认按可执行文件内容区分")
+	replace := flag.Bool("replace", false, "停止当前核心，持有固定锁后切换到此版本")
+	activate := flag.Bool("activate", false, "切换到此版本，等待后台核心就绪后返回")
 	printEndpoint := flag.Bool("print-endpoint", false, "向父进程私有标准输出打印启动记录")
 	flag.Parse()
-	if *endpoint == "" {
-		*endpoint, err = coreservice.EndpointPath(*directory, executable)
-		if err != nil {
-			return err
-		}
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	program := coreservice.Program{Executable: executable, Resources: *resources, Query: *query}
+	if *activate {
+		readyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		return program.Activate(readyCtx, *directory)
+	}
 	options := coreservice.DaemonOptions{
-		Resources: *resources, Directory: *directory, EndpointPath: *endpoint,
+		Resources: *resources, Directory: *directory, Executable: executable, Replace: *replace,
 		Queries: core.ProcessQueries{Executable: *query, Resources: *resources, Directory: *directory},
 	}
 	if *printEndpoint {

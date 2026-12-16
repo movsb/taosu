@@ -3,12 +3,9 @@ package coreservice
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,48 +17,72 @@ import (
 )
 
 type Endpoint struct {
-	Version uint32 `json:"version"`
-	Address string `json:"address"`
-	Token   string `json:"token"`
-	PID     int    `json:"pid"`
-}
-
-// EndpointPath is specific to the installed executable's content. Old loaded
-// hosts and new installations can coexist while sharing locked personal files.
-func EndpointPath(directory, executable string) (string, error) {
-	f, err := os.Open(executable)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, f); err != nil {
-		return "", err
-	}
-	return filepath.Join(directory, "tmp", fmt.Sprintf("core-v%d-%x.json", protocol.Version, hash.Sum(nil))), nil
+	Version    uint32 `json:"version"`
+	Address    string `json:"address"`
+	Token      string `json:"token"`
+	PID        int    `json:"pid"`
+	Executable string `json:"executable"`
 }
 
 type DaemonOptions struct {
-	Resources, Directory, EndpointPath string
-	Queries                            core.Queries
-	IdleTimeout                        time.Duration
-	Ready                              func(Endpoint) error
+	Resources, Directory string
+	Executable           string
+	Replace              bool
+	Queries              core.Queries
+	IdleTimeout          time.Duration
+	Ready                func(Endpoint) error
 }
 
 // RunDaemon owns the process lock until all connections and background work end.
+// Startup and replacement are serialized; only one runtime can own the user lock.
 // Contending launches exit successfully; hosts wait for the atomically published
 // endpoint, then authenticate. Credentials are never put on the command line.
 func RunDaemon(ctx context.Context, options DaemonOptions) (runErr error) {
-	lock, err := filelock.Acquire(options.EndpointPath + ".lock")
-	if errors.Is(err, filelock.ErrBusy) {
+	startupCtx, cancelStartup := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelStartup()
+	gatePath := filepath.Join(options.Directory, "tmp/core-start.lock")
+	var gate *filelock.Lock
+	var err error
+	if options.Replace {
+		gate, err = acquireUntil(startupCtx, gatePath)
+	} else {
+		gate, err = filelock.Acquire(gatePath)
+	}
+	if !options.Replace && errors.Is(err, filelock.ErrBusy) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
+	if options.Executable == "" {
+		options.Executable, err = os.Executable()
+		if err != nil {
+			return err
+		}
+	}
+	lock, err := filelock.Acquire(LockPath(options.Directory))
+	if errors.Is(err, filelock.ErrBusy) && options.Replace {
+		stopErr := stopExisting(startupCtx, options.Directory)
+		lock, err = acquireUntil(startupCtx, LockPath(options.Directory))
+		if err != nil {
+			return errors.Join(stopErr, err)
+		}
+	}
+	if !options.Replace && errors.Is(err, filelock.ErrBusy) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	// A record left by a terminated process cannot be used for this new instance.
-	if err := os.Remove(options.EndpointPath); err != nil && !os.IsNotExist(err) {
+	endpointPath := EndpointPath(options.Directory)
+	// Only the lock owner may replace or remove the fixed endpoint.
+	if err := os.Remove(endpointPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	shared, err := core.NewRuntime(options.Resources, options.Directory)
@@ -85,20 +106,23 @@ func RunDaemon(ctx context.Context, options DaemonOptions) (runErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	server.Stop = cancel
-	endpoint := Endpoint{Version: protocol.Version, Address: listener.Addr().String(), Token: hex.EncodeToString(secret), PID: os.Getpid()}
+	endpoint := Endpoint{Version: protocol.Version, Address: listener.Addr().String(), Token: hex.EncodeToString(secret), PID: os.Getpid(), Executable: options.Executable}
 	data, err := json.Marshal(endpoint)
 	if err != nil {
 		return err
 	}
-	if err := core.AtomicWrite(options.EndpointPath, data); err != nil {
+	if err := core.AtomicWrite(endpointPath, data); err != nil {
 		return err
 	}
-	defer os.Remove(options.EndpointPath)
+	defer os.Remove(endpointPath)
 	if options.Ready != nil {
 		if err := options.Ready(endpoint); err != nil {
 			return err
 		}
 	}
+	gate.Close()
+	gate = nil
+	cancelStartup()
 	idle := options.IdleTimeout
 	if idle <= 0 {
 		idle = 2 * time.Minute
