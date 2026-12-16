@@ -11,6 +11,12 @@ const (
 	Deactivate
 	Close
 	Poll
+	Reload
+	Exclude
+	RestoreMode
+	Discard
+	Shutdown
+	Commit
 )
 
 type Mode uint8
@@ -38,11 +44,13 @@ const (
 )
 
 type Request struct {
-	Version           uint32
-	Sequence, Session uint64
-	Operation         Operation
-	Token             string
-	Event             *KeyEvent
+	Version            uint32
+	Sequence, Session  uint64
+	Operation          Operation
+	Token              string
+	Event              *KeyEvent
+	Word, Code         string
+	Mode, PreviousMode Mode
 }
 type KeyEvent struct {
 	Key                Key
@@ -67,6 +75,8 @@ type View struct {
 	Busy                           bool
 	Phrase                         string
 	EditingPhrase, DeletionAllowed bool
+	Phase                          uint8
+	PersistentMode, PreviousMode   Mode
 }
 type Candidate struct {
 	Text, Hint string

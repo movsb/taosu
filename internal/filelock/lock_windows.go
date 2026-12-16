@@ -1,6 +1,7 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"syscall"
 	"unsafe"
@@ -16,3 +17,5 @@ func lock(f *os.File) error {
 	}
 	return nil
 }
+
+func isBusy(err error) bool { return errors.Is(err, syscall.Errno(33)) }

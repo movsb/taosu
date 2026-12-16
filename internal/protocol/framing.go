@@ -97,6 +97,10 @@ func Marshal(message any) ([]byte, error) {
 			e.bool(m.Event.Shortcut)
 			e.bool(m.Event.CapsLock)
 		}
+		e.text(m.Word)
+		e.text(m.Code)
+		e.byte(byte(m.Mode))
+		e.byte(byte(m.PreviousMode))
 	case *Response:
 		if m == nil {
 			return nil, fmt.Errorf("空响应")
@@ -133,6 +137,9 @@ func Marshal(message any) ([]byte, error) {
 			e.text(v.Phrase)
 			e.bool(v.EditingPhrase)
 			e.bool(v.DeletionAllowed)
+			e.byte(v.Phase)
+			e.byte(byte(v.PersistentMode))
+			e.byte(byte(v.PreviousMode))
 		}
 	default:
 		return nil, fmt.Errorf("未知消息类型")
@@ -216,6 +223,7 @@ func Unmarshal(body []byte, message any) error {
 		if d.bool() {
 			v.Event = &KeyEvent{Key: Key(d.byte()), Text: d.text(), Shortcut: d.bool(), CapsLock: d.bool()}
 		}
+		v.Word, v.Code, v.Mode, v.PreviousMode = d.text(), d.text(), Mode(d.byte()), Mode(d.byte())
 		if d.err == nil && len(d.data) == 0 {
 			*m = v
 		}
@@ -235,6 +243,7 @@ func Unmarshal(body []byte, message any) error {
 			}
 			view.Page, view.Total, view.Notice, view.Busy = d.u64(), d.u64(), d.text(), d.bool()
 			view.Phrase, view.EditingPhrase, view.DeletionAllowed = d.text(), d.bool(), d.bool()
+			view.Phase, view.PersistentMode, view.PreviousMode = d.byte(), Mode(d.byte()), Mode(d.byte())
 			v.View = view
 		}
 		if d.err == nil && len(d.data) == 0 {

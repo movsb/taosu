@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,9 @@ type Server struct {
 	token   string
 	lookup  core.Lookup
 	runtime *core.Runtime
+	queries core.Queries
+	Stop    func()
+	active  atomic.Int64
 }
 
 func New(token string, lookup core.Lookup) (*Server, error) {
@@ -36,7 +40,7 @@ func New(token string, lookup core.Lookup) (*Server, error) {
 }
 
 // NewRuntimeServer uses one shared runtime for dictionaries, personal words and usage.
-func NewRuntimeServer(token string, runtime *core.Runtime) (*Server, error) {
+func NewRuntimeServer(token string, runtime *core.Runtime, queries ...core.Queries) (*Server, error) {
 	if runtime == nil {
 		return nil, fmt.Errorf("缺少共享运行时")
 	}
@@ -45,11 +49,15 @@ func NewRuntimeServer(token string, runtime *core.Runtime) (*Server, error) {
 		return nil, err
 	}
 	s.runtime = runtime
+	if len(queries) > 0 {
+		s.queries = queries[0]
+	}
 	return s, nil
 }
 
 // Serve requires an explicit loopback listener. Cancellation closes active connections
 // and discards their composition; neither commits nor keys are replayed on reconnect.
+func (s *Server) ActiveConnections() int64 { return s.active.Load() }
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	address, ok := listener.Addr().(*net.TCPAddr)
 	if !ok || !address.IP.IsLoopback() {
@@ -85,20 +93,25 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 			continue
 		}
 		connections.Store(conn, true)
+		s.active.Add(1)
 		if ctx.Err() != nil {
 			conn.Close()
 		}
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			defer func() { <-slots; connections.Delete(conn); conn.Close() }()
+			defer func() { <-slots; s.active.Add(-1); connections.Delete(conn); conn.Close() }()
 			s.serveConnection(conn)
 		}()
 	}
 }
 func (s *Server) serveConnection(conn net.Conn) {
-	sessions := make(map[uint64]*core.Engine)
-	snapshots := make(map[uint64]*core.Snapshot)
+	sessions := make(map[uint64]*core.Session)
+	defer func() {
+		for _, session := range sessions {
+			session.Close()
+		}
+	}()
 	var sequence, nextID uint64
 	authenticated := false
 	for {
@@ -132,23 +145,23 @@ func (s *Server) serveConnection(conn net.Conn) {
 					break
 				}
 				nextID++
-				sessions[nextID] = core.NewEngine(s.lookup)
-				if s.runtime != nil {
-					sessions[nextID].OnConfirm(s.runtime.Usage.Record)
-					snapshots[nextID] = s.runtime.Snapshot()
-				}
+				sessions[nextID] = core.NewSession(s.runtime, s.lookup, s.queries)
 				response.Session = nextID
-				response.View = engineView(sessions[nextID], "")
-			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close:
-				engine := sessions[request.Session]
-				if engine == nil {
+				response.View = sessionView(sessions[nextID])
+			case wire.Shutdown:
+				if s.Stop == nil {
+					response.Error = "服务不支持关闭"
+				} else {
+					defer s.Stop()
+					fatal = true
+				}
+			case wire.Handle, wire.Deactivate, wire.Poll, wire.Close, wire.Reload, wire.Exclude, wire.RestoreMode, wire.Discard, wire.Commit:
+				session := sessions[request.Session]
+				if session == nil {
 					response.Error = "输入会话不存在"
 					break
 				}
-				if s.runtime != nil && snapshots[request.Session] != s.runtime.Snapshot() {
-					engine.Refresh()
-					snapshots[request.Session] = s.runtime.Snapshot()
-				}
+				session.Poll()
 				var result core.Result
 				switch request.Operation {
 				case wire.Handle:
@@ -156,16 +169,31 @@ func (s *Server) serveConnection(conn net.Conn) {
 						response.Error = err.Error()
 						break
 					}
-					result = engine.Handle(core.Event{Key: core.Key(request.Event.Key), Text: request.Event.Text, Shortcut: request.Event.Shortcut, CapsLock: request.Event.CapsLock})
+					result = session.Handle(core.Event{Key: core.Key(request.Event.Key), Text: request.Event.Text, Shortcut: request.Event.Shortcut, CapsLock: request.Event.CapsLock})
+				case wire.Commit:
+					result = session.Commit()
 				case wire.Deactivate:
-					result = engine.Deactivate()
+					result = session.Deactivate()
 				case wire.Close:
-					engine.Discard()
+					session.Close()
 					delete(sessions, request.Session)
-					delete(snapshots, request.Session)
+				case wire.Reload:
+					if err := session.Reload(); err != nil {
+						response.Error = err.Error()
+					}
+				case wire.Exclude:
+					if err := session.Exclude(request.Word, request.Code); err != nil {
+						response.Error = err.Error()
+					}
+				case wire.RestoreMode:
+					if !session.Engine.RestoreMode(core.ModeState{Current: core.Mode(request.Mode), PreviousChinese: core.Mode(request.PreviousMode)}) {
+						response.Error = "无法恢复输入模式"
+					}
+				case wire.Discard:
+					session.Close()
 				}
 				response.Handled, response.Commit, response.Beep = result.Handled, result.Commit, result.Beep
-				response.View = engineView(engine, result.Hint)
+				response.View = sessionView(session)
 			default:
 				response.Error = "未知操作"
 			}
@@ -193,15 +221,12 @@ func validateEvent(event *wire.KeyEvent) error {
 	}
 	return nil
 }
-func engineView(engine *core.Engine, notice string) *wire.View {
-	view := &wire.View{Mode: wire.Mode(engine.Mode()), Composition: engine.Code(), MarkedText: engine.Code(), Page: uint64(engine.Selected() / core.PageSize), Total: uint64(len(engine.Candidates())), Notice: notice, DeletionAllowed: true}
-	if engine.TemporaryPinyin() {
-		view.MarkedText = ";" + view.MarkedText
-	}
-	start := engine.Selected() / core.PageSize * core.PageSize
-	for i := start; i < len(engine.Candidates()) && i < start+core.PageSize; i++ {
-		c := engine.Candidates()[i]
-		view.Candidates = append(view.Candidates, &wire.Candidate{Text: c.Text, Hint: c.Hint, Selected: i == engine.Selected()})
+func sessionView(session *core.Session) *wire.View {
+	v := session.View()
+	state := session.Engine.ModeState()
+	view := &wire.View{Mode: wire.Mode(v.Mode), Composition: v.Composition, MarkedText: v.MarkedText, Page: uint64(v.Page), Total: uint64(v.Total), Notice: v.Notice, Busy: v.Busy, Phrase: v.Phrase, EditingPhrase: v.EditingPhrase, DeletionAllowed: v.DeletionAllowed, Phase: uint8(session.Phase()), PersistentMode: wire.Mode(state.Current), PreviousMode: wire.Mode(state.PreviousChinese)}
+	for _, row := range v.Rows {
+		view.Candidates = append(view.Candidates, &wire.Candidate{Text: row.Text, Hint: row.Hint, Selected: row.Selected})
 	}
 	return view
 }
@@ -248,6 +273,8 @@ func (c *Client) Do(ctx context.Context, request *wire.Request) (*wire.Response,
 		deadline = d
 	}
 	c.conn.SetDeadline(deadline)
+	stopCancel := context.AfterFunc(ctx, func() { c.conn.Close() })
+	defer stopCancel()
 	c.sequence++
 	message := *request
 	message.Version, message.Sequence = wire.Version, c.sequence

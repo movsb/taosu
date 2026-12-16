@@ -2,9 +2,12 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 )
+
+var ErrBusy = errors.New("文件正在被其他进程使用")
 
 type Lock struct{ file *os.File }
 
@@ -18,6 +21,9 @@ func Acquire(path string) (*Lock, error) {
 	}
 	if err := lock(f); err != nil {
 		f.Close()
+		if isBusy(err) {
+			return nil, ErrBusy
+		}
 		return nil, err
 	}
 	return &Lock{f}, nil

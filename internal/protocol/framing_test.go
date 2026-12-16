@@ -62,7 +62,7 @@ func TestMalformedBodies(t *testing.T) {
 			t.Fatal("accepted invalid body")
 		}
 	}
-	request[len(request)-1] = 2
+	request[len(request)-11] = 2
 	if err := Unmarshal(request, new(Request)); err == nil {
 		t.Fatal("accepted invalid bool")
 	}

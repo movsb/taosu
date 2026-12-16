@@ -31,6 +31,7 @@ type Runtime struct {
 	cancel               context.CancelFunc
 	done                 chan struct{}
 	mutation             sync.Mutex
+	reloading            atomic.Bool
 }
 
 func NewRuntime(resources, directory string) (*Runtime, error) {
@@ -49,6 +50,7 @@ func NewRuntime(resources, directory string) (*Runtime, error) {
 	go r.run(ctx)
 	return r, nil
 }
+func (r *Runtime) Busy() bool          { return r.reloading.Load() || len(r.queue) > 0 }
 func (r *Runtime) Snapshot() *Snapshot { return r.current.Load() }
 func (r *Runtime) Error() string {
 	if err := r.lastError.Load(); err != nil {
@@ -162,6 +164,7 @@ func (r *Runtime) run(ctx context.Context) {
 				r.RequestReload()
 			}
 		case <-r.queue:
+			r.reloading.Store(true)
 			generation := r.generation.Load()
 			snapshot, err := r.load()
 			r.mutation.Lock()
@@ -184,6 +187,7 @@ func (r *Runtime) run(ctx context.Context) {
 				r.setError(err)
 			}
 			r.mutation.Unlock()
+			r.reloading.Store(false)
 		}
 	}
 }

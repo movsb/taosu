@@ -208,3 +208,102 @@ func TestSharedRuntimeLearnsAcrossConnections(t *testing.T) {
 		t.Fatal(user, err)
 	}
 }
+
+type serviceQueries struct{}
+
+func (serviceQueries) Unicode(context.Context, string) ([]core.Candidate, error) {
+	return []core.Candidate{{Text: "😀", Hint: "U+1F600\tGRINNING FACE"}}, nil
+}
+func (serviceQueries) External(context.Context, core.Mode, string) (core.ExternalResult, error) {
+	return core.ExternalResult{Words: []string{"你拟"}}, nil
+}
+func TestSessionWorkflowsOverTCP(t *testing.T) {
+	options := daemonFixture(t)
+	if err := core.AtomicWrite(filepath.Join(options.Resources, "wubi86_jidian.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AtomicWrite(filepath.Join(options.Resources, "pinyin_simp.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
+		t.Fatal(err)
+	}
+	options.Queries, options.IdleTimeout = serviceQueries{}, time.Minute
+	ready := make(chan Endpoint, 1)
+	options.Ready = func(e Endpoint) error { ready <- e; return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- RunDaemon(ctx, options) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	var endpoint Endpoint
+	select {
+	case endpoint = <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon startup timed out")
+	}
+	client := connectTestWithToken(t, endpoint)
+	id := call(t, client, 0, wire.Open, nil).Session
+	typeInput := func(text string) *wire.Response {
+		var result *wire.Response
+		for _, c := range text {
+			event := &wire.KeyEvent{Key: wire.Text, Text: string(c)}
+			if c == ' ' {
+				event = &wire.KeyEvent{Key: wire.Space}
+			}
+			result = call(t, client, id, wire.Handle, event)
+		}
+		return result
+	}
+	typeInput("u?face")
+	deadline := time.Now().Add(2 * time.Second)
+	for result := call(t, client, id, wire.Poll, nil); result.View.Busy; result = call(t, client, id, wire.Poll, nil) {
+		if time.Now().After(deadline) {
+			t.Fatal("query timed out")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if result := call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.Enter}); result.Commit != "😀" {
+		t.Fatal(result)
+	}
+	typeInput("zmwq rny ")
+	result := call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.Enter})
+	if result.View.Phase != uint8(core.ChoosingReading) || result.View.Candidates[0].Text != "ni ni" || !result.View.EditingPhrase {
+		t.Fatal(result.View)
+	}
+	result = call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.Space})
+	if result.Commit != "" || result.View.EditingPhrase {
+		t.Fatal(result)
+	}
+	user, err := core.LoadUser(options.Directory)
+	if err != nil || user.Manual["你拟"] != "ni ni" {
+		t.Fatal(user, err)
+	}
+	if _, err := client.Do(ctx, &wire.Request{Session: id, Operation: wire.Exclude, Word: "你", Code: "wq"}); err != nil {
+		t.Fatal(err)
+	}
+	result = typeInput("wq")
+	for _, candidate := range result.View.Candidates {
+		if candidate.Text == "你" {
+			t.Fatal("deleted candidate still visible")
+		}
+	}
+	call(t, client, id, wire.Discard, nil)
+	if _, err := client.Do(ctx, &wire.Request{Session: id, Operation: wire.RestoreMode, Mode: wire.English, PreviousMode: wire.Pinyin}); err != nil {
+		t.Fatal(err)
+	}
+	result = call(t, client, id, wire.Handle, &wire.KeyEvent{Key: wire.LeftShift})
+	if result.View.Mode != wire.Pinyin || result.View.PersistentMode != wire.Pinyin {
+		t.Fatal(result.View)
+	}
+}
+func connectTestWithToken(t *testing.T, endpoint Endpoint) *Client {
+	t.Helper()
+	client, err := Connect(context.Background(), endpoint.Address, endpoint.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return client
+}

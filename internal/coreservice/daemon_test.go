@@ -1,0 +1,80 @@
+package coreservice
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"wubi/internal/core"
+	wire "wubi/internal/protocol"
+)
+
+func daemonFixture(t *testing.T) DaemonOptions {
+	t.Helper()
+	resources, data := t.TempDir(), t.TempDir()
+	if err := core.AtomicWrite(filepath.Join(resources, "wubi86_jidian.txt"), []byte("你\twq\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AtomicWrite(filepath.Join(resources, "pinyin_simp.txt"), []byte("你\tni\n")); err != nil {
+		t.Fatal(err)
+	}
+	return DaemonOptions{Resources: resources, Directory: data, EndpointPath: filepath.Join(data, "tmp/core-test.json"), IdleTimeout: 100 * time.Millisecond}
+}
+func TestDaemonSingletonAndAuthenticatedShutdown(t *testing.T) {
+	options := daemonFixture(t)
+	options.IdleTimeout = time.Minute
+	ready := make(chan Endpoint, 1)
+	options.Ready = func(e Endpoint) error { ready <- e; return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RunDaemon(ctx, options) }()
+	var endpoint Endpoint
+	select {
+	case endpoint = <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon startup timed out")
+	}
+	if err := RunDaemon(ctx, options); err != nil {
+		t.Fatal("contending launch", err)
+	}
+	if info, err := os.Stat(options.EndpointPath); err != nil {
+		t.Fatal(err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		t.Fatal("credentials are readable by other users")
+	}
+	client, err := Connect(ctx, endpoint.Address, endpoint.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := client.Do(ctx, &wire.Request{Operation: wire.Shutdown}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("daemon did not shut down")
+	}
+	if _, err := os.Stat(options.EndpointPath); !os.IsNotExist(err) {
+		t.Fatal("stale endpoint was not removed", err)
+	}
+}
+func TestDaemonIdleExit(t *testing.T) {
+	options := daemonFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	started := time.Now()
+	if err := RunDaemon(ctx, options); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil || time.Since(started) > time.Second {
+		t.Fatal("idle exit did not occur")
+	}
+}
