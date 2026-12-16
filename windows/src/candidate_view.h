@@ -1,6 +1,7 @@
 #pragma once
 #include "input_types.h"
 #include <cstddef>
+#include <vector>
 
 namespace taosu {
 struct CandidateView {

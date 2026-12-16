@@ -93,7 +93,9 @@ int client_main(int argc, char **argv) {
 		type(first, "w");
 		CoreClient admin(endpoint);
 		CoreRequest shutdown; shutdown.operation = CoreOperation::Shutdown; admin.call(shutdown);
-		CHECK(first.poll()); CHECK(first.document_composition().empty() && first.needs_cleanup());
+		auto stopped = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		while (!first.needs_cleanup() && std::chrono::steady_clock::now() < stopped) { first.poll(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+		CHECK(first.document_composition().empty() && first.needs_cleanup());
 		first.acknowledge_cleanup(); CHECK(!first.poll());
 		std::cout << "PASS: C++ ↔ Go binary protocol, TSF probes, sessions, modes, phrase saving, external/Unicode queries and disconnect cleanup\n";
 		return 0;

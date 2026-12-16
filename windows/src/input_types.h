@@ -1,6 +1,5 @@
 #pragma once
 #include <string>
-#include <vector>
 
 namespace taosu {
 enum class Mode { Wubi, Pinyin, English };
@@ -16,11 +15,6 @@ enum class Key {
 	Down,
 	LeftShift,
 	RightShift
-};
-struct Candidate {
-	std::u16string text;
-	std::string remaining_code;
-	bool exact = true;
 };
 struct Event {
 	Key key = Key::Text;

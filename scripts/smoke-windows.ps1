@@ -11,7 +11,7 @@ $oldPipelineEncoding = $OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 	$OutputEncoding = [Text.UTF8Encoding]::new($false)
-	foreach ($test in @('taosu_tsf_dll_tests.exe', 'taosu_language_bar_tests.exe')) {
+	foreach ($test in @('taosu_host_tests.exe', 'taosu_tsf_dll_tests.exe', 'taosu_language_bar_tests.exe')) {
 		$executable = Join-Path $package $test
 		if (!(Test-Path $executable -PathType Leaf)) { throw "缺少测试程序：$test" }
 		if ($test -eq 'taosu_tsf_dll_tests.exe') { & $executable (Join-Path $package 'Taosu.dll') }

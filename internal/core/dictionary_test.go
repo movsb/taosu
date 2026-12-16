@@ -6,7 +6,7 @@ import (
 )
 
 func TestDictionaryOrdering(t *testing.T) {
-	d, err := ReadDictionary(strings.NewReader("\ufeff#词库\r\n工\ta\t10\n式\taa\t2\n花\taw\t50\n工\ta\t0\n你\twq\n你\twqiy\n你\tzq\n坏\tA\n坏\tabcde\n"), strings.NewReader("你\tni\t5\n西安\txi an\t2\n先\txian\t10\n你好\tni hao\t100\n你\tni\t1\n"))
+	d, err := ReadDictionary(strings.NewReader("\ufeff#词库\r\n工\ta\t10\n式\taa\t2\n花\taw\t50\n工\ta\t0\n你\twq\n你\twqiy\n你\tzq\n坏\tA!\n坏\tabcde\n"), strings.NewReader("你\tni\t5\n西安\txi an\t2\n先\txian\t10\n你好\tni hao\t100\n你\tni\t1\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,5 +33,16 @@ func TestDictionaryOrdering(t *testing.T) {
 	}
 	if !d.Contains("你") || strings.Join(d.Readings('你'), ",") != "ni" {
 		t.Fatal("reverse indices")
+	}
+}
+
+func TestTextDictionaryCompatibility(t *testing.T) {
+	d, err := ReadDictionary(strings.NewReader("甲\tAAAA\t2%\n乙\taaaa\t10%\n"), strings.NewReader("甲\tjia\t2%\n乙\tyi\t10%\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := d.Lookup(Wubi, "aaaa")
+	if len(values) != 2 || values[0].Text != "乙" || values[1].Text != "甲" {
+		t.Fatal(values)
 	}
 }

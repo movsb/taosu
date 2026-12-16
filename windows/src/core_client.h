@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 #include <stdexcept>
 
 namespace taosu {
@@ -39,7 +40,7 @@ class CoreClient {
 	struct State;
 	std::unique_ptr<State> state_;
 	uint64_t sequence_ = 0;
-  public:
+public:
 	explicit CoreClient(const CoreEndpoint &endpoint);
 	~CoreClient();
 	CoreClient(const CoreClient &) = delete;

@@ -135,7 +135,7 @@ Event translate(WPARAM key, LPARAM flags) {
 		event.key = Key::Down;
 		break;
 	case VK_TAB:
-		event.key = Key::Tab;
+		event.key = (GetKeyState(VK_SHIFT) & 0x8000) ? Key::Other : Key::Tab;
 		break;
 	default: {
 		BYTE keyboard[256]{};

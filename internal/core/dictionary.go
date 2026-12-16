@@ -66,13 +66,17 @@ func readRows(input io.Reader, pinyin bool) ([]dictionaryRow, error) {
 		if len(fields) < 2 || fields[0] == "" || !utf8.ValidString(fields[0]) || strings.ContainsRune(fields[0], 0) {
 			continue
 		}
-		code, spelling := normalizedCode(fields[1], pinyin)
+		sourceCode := fields[1]
+		if !pinyin {
+			sourceCode = strings.ToLower(sourceCode)
+		}
+		code, spelling := normalizedCode(sourceCode, pinyin)
 		if code == "" || (!pinyin && len(code) > 4) {
 			continue
 		}
 		var weight float64
 		if len(fields) > 2 {
-			value, err := strconv.ParseFloat(fields[2], 64)
+			value, err := strconv.ParseFloat(strings.ReplaceAll(fields[2], "%", ""), 64)
 			if err == nil && !math.IsInf(value, 0) && !math.IsNaN(value) {
 				weight = value
 			}

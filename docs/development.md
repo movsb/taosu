@@ -4,7 +4,7 @@
 
 ## 构建与运行
 
-需要 macOS 13 或更新版本和 Xcode Command Line Tools。首次构建先下载词库：
+需要 Go 1.22 或更新版本。macOS 还需要 macOS 13、Xcode Command Line Tools 和 Python 3（用于测试）。
 
 ```bash
 ./scripts/get-dicts.sh
@@ -12,93 +12,74 @@
 ./scripts/build-macos.sh
 ```
 
-产物为 `build/Wubi.app`，默认目标为当前 Mac 架构，使用本地临时签名。运行时不依赖 Python。安装及输入源注册步骤见 [README](../README.md#安装)。
+产物为 `build/Wubi.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装及输入源注册步骤见 [README](../README.md#安装)。Windows 构建见 [Windows 说明](../windows/README.md)。运行时无需安装 Go 或 Python。
 
-主程序和辅助程序随 app 一同打包：
+## 架构
 
 | 程序 | 职责 |
 | --- | --- |
-| `Wubi` | InputMethodKit 输入服务、按键处理与候选窗 |
-| `WubiDictionaryBuilder` | 读取词库、生成合并索引及报告，完成后退出 |
-| `WubiExternalQuery` | Go 扩展词库查询及候选索引生成，完成后退出 |
+| macOS `Wubi` | InputMethodKit、原生按键归一化、候选窗、预编辑与上屏 |
+| Windows `Taosu.dll` | TSF、原生按键归一化、候选窗、预编辑与上屏 |
+| `TaosuCore` / `TaosuCore.exe` | 当前用户共享的 Go 词库、输入会话、造词、调频与后台任务 |
+| `WubiExternalQuery` / `.exe` | Go 离线扩展与 Unicode 查询子进程，由核心负责启动和取消 |
 
-手动造词通过输入引擎的 `zm` 状态完成，在现有候选窗显示临时词语与拼音组合，保存后后台重载词库。
+两端只保留系统集成和二进制客户端，业务规则及其测试集中在 `internal/core`。服务端位于 `internal/coreservice`，没有第三方依赖、代码生成器或 `protoc`。协议的字段、版本和失败语义见 [通信格式](core-protocol.md)。
 
-## 词库与索引
+客户端按安装包的 `CoreVersion.txt` 找到当前版本服务。该文件记录核心可执行文件的 SHA-256；不同安装版本可以并存，OS 文件锁保证同版本仅有一个服务。服务只监听随机 loopback 端口，凭证保存在用户目录的私有 `tmp/core-v2-<摘要>.json`，不能记录到公开日志或命令行。
 
-构建时打包项目根目录的 `wubi*.txt` 和 `pinyin_simp.txt`，忽略旧生成表 `wubi_merged.txt`。至少需要 `wubi86_jidian.txt`。内置码表支持两列或带权重的多列数据，同词同码去重。用户添加词库仅加载数据目录根部的 `manual.txt`；`excluded.txt` 按完整词语过滤内置及手动词条，过滤发生在拼音索引构建和五笔自动补词之前。
+后台启动不依赖控制台或标准输出。手工调试时可显式使用 `--print-endpoint` 将启动记录写入父进程私有管道。所有连接离开两分钟后服务保存词频并退出；正常关闭同样保存。每个输入上下文独享会话，断线后清理原生预编辑，下一次输入重新连接，不重放上次按键。
 
-启动或重载时，由独立构建进程生成紧凑索引，主进程只读映射索引文件。构建完成后辅助进程退出，映射建立后删除临时索引文件；已建立的映射继续有效。重载失败时保留上次可用索引，不改写 app 包和原始词库。
+## 词库与持久化
 
-索引用 UTF-8 字节及偏移量存储，避免重复保留完整字符串词表。合并完成后释放词频和组词临时数据；前缀缓存最多保留 4,096 个候选。完整报告逐条写入 `tmp/`，进程内只保留统计及各类前 30 条示例。
+常驻词库为 `wubi86_jidian.txt`、`pinyin_simp.txt` 和用户 `manual.txt`。服务在内存中共享不可变词库快照；源文件按编码排序，前缀查询从二分定位开始。模式、编码、候选选择、标点和临时造词保存在独立会话中。
 
-生成五笔词组码时，单字多编码优先最长码，再比较原权重和来源顺序。缺少单字编码或包含非汉字的词跳过，已有词不额外猜测新编码。具体取码规则见 [README](../README.md#五笔词库补充)。
+原始词库支持 UTF-8、Tab 分列和可选权重。五笔源编码可大写，权重可带百分号；用户手工拼音统一为小写音节。排除规则在拼音加载与自动补词前应用。后台每秒检查个人文件，重建快照并在成功后发布；失败保留旧快照，较旧的构建结果不能覆盖新修改。
 
-候选初始排序规则：
+排序规则：
 
-- 一至三码保留原五笔顺序。
-- 四码按拼音词频统一排序，同词多读音取最高词频，缺失词频视为零；同频保留原五笔顺序。
-- 精确匹配优先于补全候选；补全初始按词频排列，同频时优先剩余编码较短的词，同词不重复显示。
-- 个人词频仅影响五笔四码与拼音，按精确和补全两组分别调整，不改变两组的先后关系。
+- 精确候选始终在补全之前，同词去重。
+- 一至三码的精确五笔候选保留原权重和来源顺序。
+- 开启自动补词时，四码与补全使用拼音词频；同频保留稳定顺序，补全优先剩余编码较短的词。
+- 个人词频只调整拼音和五笔四码，不能把补全排到精确匹配之前。
+- 单字组词根优先最长正常编码，再比较原权重与来源顺序。
 
-用户数据文件、纯文本格式和备份范围见 [README](../README.md#编辑与备份)。程序不包含旧词库目录或旧 JSON 词频的自动迁移逻辑。
+`manual.txt`、`excluded.txt`、`frequencies.txt` 和 `settings.json` 的格式与备份范围见 [个人词库](../README.md#个人词库)。写入使用原子替换；文件锁与重读合并保留其他进程的词频增量。后台 I/O 使用独立锁，输入计数不等待磁盘读写。报告位于 `tmp/`，运行时仅保留各类前 30 个例子。
 
-## 更新流程
-
-```bash
-./scripts/reload-macos.sh
-```
-
-更新脚本先构建、测试并校验完整的新 app，临时切换到备用键盘，按实际 PID 停止输入法进程，再替换 app、启动并验证原输入源恢复。替换期间保留旧版本，失败时尝试回退并恢复输入源。
-
-输入法菜单中的「重新构建并加载输入法」后台运行同一脚本，依赖构建时记录的本机源码路径。日志写入 `~/Library/Logs/Wubi/reload.log`。
-
-## 测试
-
-### 核心回归测试
+## 测试与更新
 
 ```bash
 ./scripts/test.sh
+GOCACHE="$PWD/build/go-cache" go test -race ./...
+GOCACHE="$PWD/build/go-cache" go vet ./...
+./scripts/reload-macos.sh
 ```
 
-无需安装输入法或下载词库。覆盖输入引擎、原生修饰键事件、中英文与拼音切换、选词翻页、标点、前缀匹配、个人词频、用户词库重载、合并规则、报告、坏文件恢复及进程生命周期。本地存在下载的词库时，额外检查真实词库样例、原词条保留和简码顺序。
+业务回归只维护 Go 版本，覆盖输入状态、候选排序、声调、Unicode、造词、惰性读音组合、词频合并、文件锁、重载失败与迟到结果。已有实际词库时，还逐组验证所有简码顺序和原词条保留。Swift/C++ 测试只保留按键适配、光标与进程生命周期、文本编码及真实客户端到服务的工作流。
 
-构建脚本自动执行这些测试；测试失败时，更新会在停止旧输入法前中止。
+TCP 测试需要本机监听权限。构建脚本自动执行测试；失败会在停止已安装输入法前中止。重载先验证完整替换包，失败时尝试恢复旧版本与输入源；菜单更新使用同一脚本。
 
-### 内存检查
+UI 仍需在 TextEdit、浏览器、Office 等实际应用中检查焦点、候选窗位置、外观和多屏 DPI。Windows 验证证据与缺口见 [验证清单](../windows/VERIFICATION.md)。
 
-先下载五笔和拼音词库，再执行：
+## 性能与内存
 
 ```bash
 ./scripts/profile-memory.sh
+./scripts/profile-external-memory.sh
 ```
 
-在独立测试进程中检查首次加载、大前缀查询和重载，不切换系统输入法。输出 RSS 和物理内存占用，默认物理占用上限为 128 MiB，可用 `WUBI_MEMORY_LIMIT_MB` 调整；实测受系统版本和词库内容影响。
+工具使用独立临时用户目录，测量共享 Go 运行时加载、前缀查询、重载，以及三次扩展、翻页和取消。输出 Go 的 `heap_alloc_mib` 与 `heap_sys_mib`，不是系统 RSS 或物理占用；旧 Swift 映射索引的内存阈值不适用于新的服务结构。
 
-### 手动验证
+Windows 的 `taosu_benchmark.exe INSTALLATION_DIRECTORY USER_DIRECTORY` 测量服务启动/新上下文及按键预判加处理的往返耗时。应使用临时用户目录；冷态结果取决于该版本服务是否已在运行。
 
-自动测试不能替代 InputMethodKit 集成验证。安装后仍需在 TextEdit、浏览器等应用中检查输入、焦点、候选窗位置、字体、外观切换及系统通知。
-
-## 扩展查词程序（Go）
-
-`./scripts/external-query` 是无第三方依赖的 Go 命令行程序，macOS 构建脚本将其编译并签名为 `Contents/MacOS/WubiExternalQuery`。Windows 可使用相同源码和协议编译 `.exe`。
+## 扩展查询程序
 
 ```text
-WubiExternalQuery RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]
+WubiExternalQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]
+WubiExternalQuery unicode QUERY
 ```
 
-输入为一至四个小写字母编码。程序依次读取资源根目录的 `wubi*.txt`、二进制内嵌的五笔扩展词库，以及用户目录的 `external/*.txt`。旧版资源目录仍可读取，顺序在内嵌词库和用户词库之间。格式为 `词语<Tab>五笔码[<Tab>权重]`，权重不参与扩展结果排序。另外读取内嵌的雾凇词库与用户目录的 `cn_dicts/*.txt`，依据常驻五笔单字码按现有组词规则生成编码。文件流式扫描，不构建完整词库索引。返回 UTF-8 JSON 对象 `{"words": ["词语"], "readings": {"字": ["zi"]}}` 到 stdout，精确匹配优先，其后按文件名和行顺序排列，同词去重；无匹配返回 `{"words": [], "readings": {}}`。遵守用户目录的 `excluded.txt`。失败时 stderr 输出错误并以非零状态退出。`readings` 仅包含匹配词涉及的单字读音，由输入法与现有单字读音合并，用于后续拼音组合选择。程序不写用户数据。
+程序流式读取内嵌与用户扩展词库，默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
 
-输入法在后台使用查询开始时的五笔快照反查过滤已有词（覆盖所有编码），并读取 `manual.txt` 排除已保存、尚未完成后台刷新或仅加入拼音的个人词条。过滤保持外部结果的顺序。macOS 调用时指定 `--index-dir`，Go 在指定目录写入 `words.index`、`readings.index`，stdout 不输出整批 JSON。两个文件使用与 `CandidateIndex.swift` 相同的 `WUBIIDX1` 格式：8 字节魔数、两个 little-endian UInt64（记录数、字节区长度），每条记录为四个 UInt32（词语偏移、词语长度、编码偏移、编码长度）及一个 Double 权重，末尾为 UTF-8 字节区。词语文件的编码为空以保留查询顺序；读音文件按单字编码排序。查询失败时丢弃整个临时目录。
+核心异步启动查询进程，过滤已收录、已保存和已排除词；原生客户端只收到当前页。选中后由核心合并单字读音，按索引生成组合，确认后保存并触发后台重载。取消、改码或离开会话时终止子进程并丢弃旧结果。
 
-输入法映射结果文件，只保留通过过滤的 UInt32 行号，候选窗及方向键每次最多读取 5 行。选中词后释放扩展列表，拼音组合使用 `ManualReadings.spelling(at:)` 按索引生成，避免分配所有组合。映射建立后在 macOS 上删除临时文件，映射随候选取消或选词释放；其他平台可在解除映射后清理文件。未指定 `--index-dir` 时仍返回上述 JSON，便于命令行调试。
-
-运行 `./scripts/profile-external-memory.sh` 可独立测量三次 `w*` 展开、翻页及取消后的物理占用，并检查 2.44 亿种拼音组合仅生成当前页。需要先下载 cn_dicts 并构建；基准要求常驻词库加载成功、每次展开超过 5 万个新词，展开及浏览后的占用相对基线增量不得超过 8 MiB。
-
-输入法异步调用程序，以请求 ID 丢弃编码修改、取消、模式切换或离开输入上下文后的旧结果。确认拼音后，输入法复用 `ManualReadings.save` 保存，立即上屏，再调用 `DictionaryStore.reloadInBackground`。后台在独立 Store 中构建并映射快照，在主线程发布最新请求的结果；过期结果丢弃，失败时保留旧词库。刷新完成前，新词已写入磁盘，当前输入继续使用旧快照。
-
-```bash
-go test ./scripts/external-query
-# 检查 Windows 编译（无需 Windows 运行环境）
-GOOS=windows GOARCH=amd64 ./scripts/build-external-query.sh build/WubiExternalQuery.exe
-```
+`--index-dir` 保留为可选数据导出接口，格式为 `WUBIIDX1`；当前宿主不加载该索引。查询程序的测试也由 Go 统一运行。

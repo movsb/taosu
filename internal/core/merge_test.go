@@ -61,7 +61,7 @@ func TestPhraseCode(t *testing.T) {
 	}
 }
 func TestRealDictionaryMerge(t *testing.T) {
-	resources := filepath.Join("..", "..")
+	resources := realDictionaryDirectory()
 	if _, err := os.Stat(filepath.Join(resources, "wubi86_jidian.txt")); os.IsNotExist(err) {
 		t.Skip("未下载实际词库")
 	}
@@ -75,4 +75,49 @@ func TestRealDictionaryMerge(t *testing.T) {
 		t.Fatal(report.Summary())
 	}
 	t.Logf("原词条 %d，新增 %d，简码组 %d", report.OriginalEntries, report.AddedPhrases, report.ProtectedShortCodes)
+}
+
+func TestRealDictionaryPreservesAllShortCodes(t *testing.T) {
+	resources := realDictionaryDirectory()
+	if _, err := os.Stat(filepath.Join(resources, "wubi86_jidian.txt")); os.IsNotExist(err) {
+		t.Skip("未下载实际词库")
+	}
+	base, err := LoadDictionary(filepath.Join(resources, "wubi86_jidian.txt"), filepath.Join(resources, "pinyin_simp.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _ := LoadUser(t.TempDir())
+	original, _ := MergeDictionary(base, user, false)
+	merged, _ := MergeDictionary(base, user, true)
+	codes := make(map[string]bool)
+	for _, row := range original.wubi {
+		if !merged.Contains(row.text) {
+			t.Fatalf("合并丢失原词条：%s", row.text)
+		}
+		if len(row.code) < 4 {
+			codes[row.code] = true
+		}
+	}
+	exact := func(values []Candidate) string {
+		var words []string
+		for _, c := range values {
+			if c.Exact {
+				words = append(words, c.Text)
+			}
+		}
+		return strings.Join(words, "\t")
+	}
+	for code := range codes {
+		if before, after := exact(original.Lookup(Wubi, code)), exact(merged.Lookup(Wubi, code)); before != after {
+			t.Fatalf("简码 %s 顺序改变：%s -> %s", code, before, after)
+		}
+	}
+	t.Logf("验证所有 %d 个简码组与原词条保留", len(codes))
+}
+
+func realDictionaryDirectory() string {
+	if directory := os.Getenv("TAOSU_RESOURCE_DIRECTORY"); directory != "" {
+		return directory
+	}
+	return filepath.Join("..", "..")
 }

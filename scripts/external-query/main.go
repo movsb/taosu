@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"wubi/internal/core"
 	"wubi/internal/unicodesearch"
 )
 
@@ -70,32 +71,14 @@ type queryResponse struct {
 	Readings map[string][]string `json:"readings"`
 }
 
-func isHanzi(c rune) bool {
-	return c >= 0x3400 && c <= 0x4dbf || c >= 0x4e00 && c <= 0x9fff ||
-		c >= 0xf900 && c <= 0xfaff || c >= 0x20000 && c <= 0x2fa1f || c >= 0x30000 && c <= 0x323af
-}
+func isHanzi(c rune) bool { return core.IsHanzi(string(c)) }
 
-// Match DictionaryMerger.phraseCode so collected words retain their generated code.
 func phraseCode(word string, roots map[rune]string) string {
 	chars := []rune(word)
-	if len(chars) == 0 {
-		return ""
-	}
-	for _, c := range chars {
-		if !isHanzi(c) || len(roots[c]) < 2 {
-			return ""
-		}
-	}
-	if len(chars) == 1 {
+	if len(chars) == 1 && isHanzi(chars[0]) && len(roots[chars[0]]) >= 2 {
 		return roots[chars[0]]
 	}
-	if len(chars) == 2 {
-		return roots[chars[0]][:2] + roots[chars[1]][:2]
-	}
-	if len(chars) == 3 {
-		return roots[chars[0]][:1] + roots[chars[1]][:1] + roots[chars[2]][:2]
-	}
-	return roots[chars[0]][:1] + roots[chars[1]][:1] + roots[chars[2]][:1] + roots[chars[len(chars)-1]][:1]
+	return core.PhraseCode(word, roots)
 }
 
 // Match a prefix against single-character readings without enumerating complete
@@ -414,7 +397,7 @@ func main() {
 	}
 }
 
-// WUBIIDX1 is shared with CandidateIndex.swift: a 24-byte header, 24-byte
+// Optional WUBIIDX1 export: a 24-byte header, 24-byte
 // little-endian records, then UTF-8 text/code bytes. Consumers map it read-only.
 type indexItem struct{ text, code string }
 

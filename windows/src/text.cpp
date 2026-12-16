@@ -82,27 +82,4 @@ std::string to_utf8(const std::u16string &text) {
 	}
 	return out;
 }
-std::vector<std::u16string> characters(const std::u16string &text) {
-	(void)to_utf8(text);
-	std::vector<std::u16string> result;
-	for (size_t i = 0; i < text.size(); ++i) {
-		size_t length = text[i] >= 0xd800 && text[i] <= 0xdbff ? 2 : 1;
-		result.push_back(text.substr(i, length));
-		i += length - 1;
-	}
-	return result;
-}
-bool is_hanzi(const std::u16string &text) {
-	if (text.empty())
-		return false;
-	for (const auto &c : characters(text)) {
-		uint32_t v = c[0];
-		if (c.size() == 2)
-			v = 0x10000 + ((v - 0xd800) << 10) + c[1] - 0xdc00;
-		if (!((v >= 0x3400 && v <= 0x4dbf) || (v >= 0x4e00 && v <= 0x9fff) ||
-			  (v >= 0x20000 && v <= 0x323af)))
-			return false;
-	}
-	return true;
-}
 } // namespace taosu

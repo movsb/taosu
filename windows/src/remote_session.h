@@ -6,7 +6,7 @@ namespace taosu {
 // One proxy per TSF input context. It holds only rendering state and never
 // performs input rules, dictionary queries or user-file writes in the DLL.
 class RemoteSession {
-  public:
+public:
 	using View = CandidateView;
 	enum class Phase : uint8_t { Normal, EditingPhrase, ChoosingReading, UnicodeSearch, ExternalWords, ExternalReading };
 	RemoteSession(std::filesystem::path installation, std::filesystem::path user);
@@ -28,7 +28,7 @@ class RemoteSession {
 	void request_reload();
 	void delete_phrase(const std::u16string &word, const std::string &code = {});
 	std::u16string document_composition() const;
-  private:
+private:
 	std::filesystem::path installation_, user_;
 	std::optional<CoreEndpoint> endpoint_;
 	std::unique_ptr<CoreClient> client_;

@@ -186,8 +186,8 @@ func TestUnicodeStaleResultsAndCancellation(t *testing.T) {
 	}
 }
 func TestReadingCombinationsAreLazy(t *testing.T) {
-	readings, err := makeReadings(strings.Repeat("重", 12), func(rune) []string { return []string{"zhong", "chong", "zhong", "invalid1"} })
-	if err != nil || readings.count != 4096 || readings.at(0) != strings.TrimSpace(strings.Repeat("zhong ", 12)) || readings.at(4095) != strings.TrimSpace(strings.Repeat("chong ", 12)) {
+	readings, err := makeReadings(strings.Repeat("重", 12), func(rune) []string { return []string{"zhong", "chong", "tong", "dong", "ao", "zhong", "invalid1"} })
+	if err != nil || readings.count != 244140625 || readings.at(0) != strings.TrimSpace(strings.Repeat("zhong ", 12)) || readings.at(244140624) != strings.TrimSpace(strings.Repeat("ao ", 12)) {
 		t.Fatal(readings, err)
 	}
 	if _, err := makeReadings(strings.Repeat("重", 64), func(rune) []string { return []string{"zhong", "chong"} }); err == nil {

@@ -73,7 +73,6 @@ def main():
 		"-I" + str(headers), "-I" + str(ROOT / "windows/src"), "-I" + str(ROOT / "windows/tsf"),
 		"-include", str(adapter)]
 	host = [ROOT / "windows/src" / (name + ".cpp") for name in ("core_client", "remote_session", "text", "json", "file_io", "key_tracker")]
-	core = sorted((ROOT / "windows/src").glob("*.cpp"))
 	native = sorted((ROOT / "windows/tsf").glob("*.cpp"))
 	libraries = ["-lole32", "-loleaut32", "-luuid", "-luser32", "-lgdi32", "-ladvapi32", "-lshell32", "-lws2_32"]
 
@@ -87,6 +86,7 @@ def main():
 	compile("taosu_benchmark.exe", host + [ROOT / "windows/tools/benchmark.cpp", guids])
 	compile("taosu_cli.exe", host + [ROOT / "windows/tools/core_cli.cpp", guids], ["-municode"])
 	compile("taosu_tsf_dll_tests.exe", [ROOT / "windows/tests/tsf_dll_test.cpp", guids], ["-municode"])
+	compile("taosu_host_tests.exe", host + [ROOT / "windows/tests/host_test.cpp", guids])
 	compile("taosu_core_client_tests.exe", host + [ROOT / "windows/tests/core_client_test.cpp", guids], ["-municode"])
 	compile("taosu_language_bar_tests.exe", [ROOT / "windows/tests/language_bar_test.cpp", ROOT / "windows/tsf/language_bar.cpp", guids])
 	print(f"Compiled only; Windows runtime tests still required: {output}")
@@ -116,7 +116,7 @@ def package_preview(architecture, binaries):
 		if not zig_license: raise ValueError("missing Zig license")
 		notices["zig-LICENSE.txt"]=zig_license
 		for name,path in notices.items(): shutil.copy2(path,stage/"licenses"/name)
-		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe","taosu_core_client_tests.exe"):
+		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe","taosu_core_client_tests.exe","taosu_host_tests.exe"):
 			shutil.copy2(binaries/name,stage/name)
 		for name in ("register-windows.ps1","unregister-windows.ps1","install-windows.ps1","uninstall-windows.ps1","smoke-windows.ps1"):
 			shutil.copy2(ROOT/"scripts"/name,stage/name)
