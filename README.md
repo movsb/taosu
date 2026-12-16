@@ -42,13 +42,13 @@ xcode-select --install
 ./scripts/install-macos.sh
 ```
 
-安装脚本会自动构建，安装位置为 `~/Library/Input Methods/Wubi.app`。
+安装脚本会自动构建，安装位置为 `~/Library/Input Methods/桃酥.app`。
 
 1. 注销并重新登录 macOS。
 2. 打开「系统设置 → 键盘 → 文本输入 → 编辑 → + → 简体中文」。
 3. 添加并切换到「桃酥」。
 
-双击 `Wubi.app` 不能代替添加输入源。已安装的版本请按[更新说明](#更新与卸载)操作。
+双击 `桃酥.app` 不能代替添加输入源。已安装的版本请按[更新说明](#更新与卸载)操作。
 
 ### macOS 构建与分发
 
@@ -58,7 +58,7 @@ xcode-select --install
 ./scripts/build-macos.sh
 ```
 
-产物位于 `build/Wubi.app`。默认只构建当前 Mac 架构，使用本地临时签名；面向其他用户分发时，需要另行处理 Developer ID 签名和公证。
+产物位于 `build/桃酥.app`。默认只构建当前 Mac 架构，使用本地临时签名；面向其他用户分发时，需要另行处理 Developer ID 签名和公证。
 
 ### Windows 版本
 
@@ -273,7 +273,7 @@ Edge 候选窗闪烁的修复已部署，实际效果仍待确认；UI-less 游�
 
 更新日志位于 `~/Library/Logs/Wubi/reload.log`。首次安装或修改输入源注册信息后，仍可能需要注销登录。
 
-卸载时，先在系统设置中移除「桃酥」输入源，再删除 `~/Library/Input Methods/Wubi.app`，最后注销登录。用户数据单独保留，可自行备份或删除。
+卸载时，先在系统设置中移除「桃酥」输入源，再删除 `~/Library/Input Methods/桃酥.app`，最后注销登录。用户数据单独保留，可自行备份或删除。
 
 ## 常见问题
 

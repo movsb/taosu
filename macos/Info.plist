@@ -4,7 +4,7 @@
 <key>CFBundleIdentifier</key><string>com.movsb.inputmethod.Wubi</string>
 <key>CFBundleName</key><string>桃酥</string>
 <key>CFBundleDisplayName</key><string>桃酥</string>
-<key>CFBundleExecutable</key><string>Wubi</string>
+<key>CFBundleExecutable</key><string>Taosu</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

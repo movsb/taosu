@@ -12,7 +12,7 @@ if [ ! -f pinyin_simp.txt ]; then
   exit 1
 fi
 dicts+=(pinyin_simp.txt)
-app="$PWD/build/Wubi.app"
+app="$PWD/build/桃酥.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/module-cache
 ./scripts/test.sh
 cp macos/Info.plist "$app/Contents/Info.plist"
@@ -35,15 +35,18 @@ fi
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
   -target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
 	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \
-  -o "$app/Contents/MacOS/Wubi"
+  -o "$app/Contents/MacOS/Taosu"
 GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
-rm -f "$app/Contents/MacOS/WubiDictionaryBuilder"
+rm -f "$app/Contents/MacOS/Wubi" "$app/Contents/MacOS/WubiDictionaryBuilder"
 
 ./scripts/build-external-query.sh "$app/Contents/MacOS/WubiExternalQuery"
 codesign --force --sign - "$app/Contents/MacOS/WubiExternalQuery"
 # Remove the retired helper from app bundles built by an older version.
 rm -rf "$app/Contents/Helpers/ManualPhrase.app"
 codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+# Retire only the former build artifact after the replacement is complete.
+rm -rf "$PWD/build/Wubi.app"
 echo "构建完成：$app"

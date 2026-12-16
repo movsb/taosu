@@ -12,13 +12,13 @@
 ./scripts/build-macos.sh
 ```
 
-产物为 `build/Wubi.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装及输入源注册步骤见 [README](../README.md#安装)。Windows 构建见 [Windows 说明](../windows/README.md)。运行时无需安装 Go 或 Python。
+产物为 `build/桃酥.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装及输入源注册步骤见 [README](../README.md#安装)。Windows 构建见 [Windows 说明](../windows/README.md)。运行时无需安装 Go 或 Python。
 
 ## 架构
 
 | 程序 | 职责 |
 | --- | --- |
-| macOS `Wubi` | InputMethodKit、原生按键归一化、候选窗、预编辑与上屏 |
+| macOS `Taosu` | InputMethodKit、原生按键归一化、候选窗、预编辑与上屏 |
 | Windows `Taosu.dll` | TSF、原生按键归一化、候选窗、预编辑与上屏 |
 | `TaosuCore` / `TaosuCore.exe` | 当前用户共享的 Go 词库、输入会话、造词、调频与后台任务 |
 | `WubiExternalQuery` / `.exe` | Go 离线扩展与 Unicode 查询子进程，由核心负责启动和取消 |
