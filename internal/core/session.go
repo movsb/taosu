@@ -102,14 +102,14 @@ type Session struct {
 	generation                   uint64
 	cancel                       context.CancelFunc
 	replies                      chan queryReply
-	snapshot                     *Snapshot
+	snapshotRevision             uint64
 }
 
 func NewSession(runtime *Runtime, lookup Lookup, queries Queries) *Session {
 	s := &Session{runtime: runtime, queries: queries, replies: make(chan queryReply, 1)}
 	if runtime != nil {
 		lookup = runtime.Lookup
-		s.snapshot = runtime.Snapshot()
+		s.snapshotRevision = runtime.Snapshot().revision
 	}
 	s.Engine = NewEngine(lookup)
 	s.Engine.OnConfirm(func(word string) {
@@ -133,8 +133,8 @@ func (s *Session) resetCollection() {
 func (s *Session) Close() { s.resetCollection(); s.Engine.Discard() }
 func (s *Session) Poll() bool {
 	changed := false
-	if s.runtime != nil && s.snapshot != s.runtime.Snapshot() {
-		s.snapshot = s.runtime.Snapshot()
+	if s.runtime != nil && s.snapshotRevision != s.runtime.Snapshot().revision {
+		s.snapshotRevision = s.runtime.Snapshot().revision
 		s.Engine.Refresh()
 		if s.notice == "正在重新加载词库" {
 			s.notice = "词库已更新"

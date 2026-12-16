@@ -67,7 +67,11 @@ UI 仍需在 TextEdit、浏览器、Office 等实际应用中检查焦点、候�
 ./scripts/profile-external-memory.sh
 ```
 
-工具使用独立临时用户目录，测量共享 Go 运行时加载、前缀查询、重载，以及三次扩展、翻页和取消。输出 Go 的 `heap_alloc_mib` 与 `heap_sys_mib`，不是系统 RSS 或物理占用；旧 Swift 映射索引的内存阈值不适用于新的服务结构。
+工具使用独立临时用户目录，测量共享 Go 运行时加载、前缀查询、重载，以及三次扩展、翻页和取消。输出 Go 的 `heap_alloc_mib`、`heap_sys_mib`、`heap_released_mib` 和 `runtime_ready_mib`（`Sys - HeapReleased`）；这些指标与系统 RSS、物理占用分别统计。`heap_sys_mib` 包含已归还系统的页，不能当作常驻占用。可通过 `--heap-profile PATH` 导出存活堆分析。旧 Swift 实现使用紧凑映射索引，当前核心使用堆中的行数据和索引，不能只按进程数量解释内存差异。
+
+词库加载直接复用解析数组，省去临时基础索引和重复的词条集合；加载、手动重载结束后一次性回收构建临时内存，不运行周期 GC。输入会话仅保存快照修订号，避免空闲会话保留重载前的整份词库。
+
+2026-12-17 本机样本：安装核心的物理占用约 70 MiB 降至 43 MiB，RSS 约 113 MiB 降至 99 MiB；原生宿主本轮测量约 9–15 MiB。隔离测试加载后的存活堆由约 30–34 MiB 降至约 25–30 MiB，三次扩展查询取消后均约 25.6 MiB。旧 Swift 映射索引测试进程 RSS 约 16–18 MiB、物理占用约 2–3 MiB（不含输入法 GUI 宿主），当前堆式结构尚未恢复旧版内存量级。RSS 仍包含可回收的驻留页，不能与存活堆或物理占用混用。
 
 Windows 的 `taosu_benchmark.exe INSTALLATION_DIRECTORY USER_DIRECTORY` 测量服务启动/新上下文及按键预判加处理的往返耗时。应使用临时用户目录；冷态结果取决于该版本服务是否已在运行。
 

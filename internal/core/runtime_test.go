@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -145,4 +146,28 @@ func TestRuntimeScheduledUsageSave(t *testing.T) {
 		user, err := LoadUser(r.Directory)
 		return err == nil && user.Counts["你"] == 1
 	})
+}
+
+func TestIdleSessionDoesNotRetainReplacedSnapshot(t *testing.T) {
+	r := testRuntime(t)
+	session := NewSession(r, nil, nil)
+	defer session.Close()
+	before := r.Snapshot().revision
+	released := make(chan struct{})
+	func() {
+		snapshot := r.Snapshot()
+		runtime.SetFinalizer(snapshot, func(*Snapshot) { close(released) })
+	}()
+	r.RequestReload()
+	awaitRuntime(t, func() bool { return r.Snapshot().revision != before && !r.Busy() })
+	runtime.GC()
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle input context retained the previous dictionary snapshot")
+	}
+	if !session.Poll() {
+		t.Fatal("session did not refresh after dictionary replacement")
+	}
+	runtime.KeepAlive(session)
 }

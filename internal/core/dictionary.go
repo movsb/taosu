@@ -24,12 +24,23 @@ type Dictionary struct {
 	wubi, pinyin      []dictionaryRow
 	reverse           map[string]string
 	readings          map[rune][]string
-	words             map[string]bool
 	merged            bool
 	completionWeights map[string]float64
 }
 
 func normalizedCode(text string, pinyin bool) (string, string) {
+	// Plain codes already live in the source line; avoid two per-row copies.
+	if !pinyin || !strings.ContainsAny(text, " '") {
+		for i := 0; i < len(text); i++ {
+			if text[i] < 'a' || text[i] > 'z' {
+				return "", ""
+			}
+		}
+		if pinyin {
+			return text, text
+		}
+		return text, ""
+	}
 	var code, spelling strings.Builder
 	separator := false
 	for _, c := range text {
@@ -88,28 +99,34 @@ func readRows(input io.Reader, pinyin bool) ([]dictionaryRow, error) {
 	}
 	return rows, nil
 }
-func ReadDictionary(wubi, pinyin io.Reader) (*Dictionary, error) {
+func readDictionaryRows(wubi, pinyin io.Reader) ([]dictionaryRow, []dictionaryRow, error) {
 	w, err := readRows(wubi, false)
 	if err != nil {
-		return nil, fmt.Errorf("读取五笔词库：%w", err)
+		return nil, nil, fmt.Errorf("读取五笔词库：%w", err)
 	}
 	p, err := readRows(pinyin, true)
 	if err != nil {
-		return nil, fmt.Errorf("读取拼音词库：%w", err)
+		return nil, nil, fmt.Errorf("读取拼音词库：%w", err)
 	}
 	if len(w) == 0 {
-		return nil, fmt.Errorf("没有有效的五笔词条")
+		return nil, nil, fmt.Errorf("没有有效的五笔词条")
+	}
+	return w, p, nil
+}
+func ReadDictionary(wubi, pinyin io.Reader) (*Dictionary, error) {
+	w, p, err := readDictionaryRows(wubi, pinyin)
+	if err != nil {
+		return nil, err
 	}
 	return newDictionary(w, p), nil
 }
+
+// newDictionary owns the freshly built row slices supplied by its callers.
 func newDictionary(w, p []dictionaryRow) *Dictionary {
-	w = append([]dictionaryRow(nil), w...)
-	p = append([]dictionaryRow(nil), p...)
 	sort.SliceStable(w, func(i, j int) bool { return w[i].order < w[j].order })
 	sort.SliceStable(p, func(i, j int) bool { return p[i].order < p[j].order })
-	d := &Dictionary{wubi: w, pinyin: p, reverse: make(map[string]string), readings: make(map[rune][]string), words: make(map[string]bool)}
+	d := &Dictionary{wubi: w, pinyin: p, reverse: make(map[string]string), readings: make(map[rune][]string)}
 	for _, row := range w {
-		d.words[row.text] = true
 		old := d.reverse[row.text]
 		if old == "" || betterReverse(row.code, old) {
 			d.reverse[row.text] = row.code
@@ -129,18 +146,25 @@ func newDictionary(w, p []dictionaryRow) *Dictionary {
 	}
 	return d
 }
-func LoadDictionary(wubi, pinyin string) (*Dictionary, error) {
+func loadDictionaryRows(wubi, pinyin string) ([]dictionaryRow, []dictionaryRow, error) {
 	w, err := os.Open(wubi)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer w.Close()
 	p, err := os.Open(pinyin)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer p.Close()
-	return ReadDictionary(w, p)
+	return readDictionaryRows(w, p)
+}
+func LoadDictionary(wubi, pinyin string) (*Dictionary, error) {
+	w, p, err := loadDictionaryRows(wubi, pinyin)
+	if err != nil {
+		return nil, err
+	}
+	return newDictionary(w, p), nil
 }
 func betterReverse(code, old string) bool {
 	if (code[0] == 'z') != (old[0] == 'z') {
@@ -159,7 +183,7 @@ func contains(values []string, value string) bool {
 	}
 	return false
 }
-func (d *Dictionary) Contains(word string) bool { return d.words[word] }
+func (d *Dictionary) Contains(word string) bool { _, ok := d.reverse[word]; return ok }
 func (d *Dictionary) Readings(c rune) []string  { return append([]string(nil), d.readings[c]...) }
 func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 	if mode == English {

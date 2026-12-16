@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ type Snapshot struct {
 	Dictionary *Dictionary
 	User       *UserSnapshot
 	Report     MergeReport
+	revision   uint64
 }
 
 // Runtime shares immutable dictionary snapshots and user data across input sessions.
@@ -26,6 +28,7 @@ type Runtime struct {
 	current              atomic.Pointer[Snapshot]
 	lastError            atomic.Pointer[string]
 	generation           atomic.Uint64
+	revision             atomic.Uint64
 	queue                chan struct{}
 	cancel               context.CancelFunc
 	done                 chan struct{}
@@ -43,11 +46,18 @@ func NewRuntime(resources, directory string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.current.Store(snapshot)
+	r.publish(snapshot)
+	// Loading builds temporary rows, maps and reports. Reclaim them once here,
+	// rather than leaving the startup allocation peak resident while idle.
+	debug.FreeOSMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go r.run(ctx)
 	return r, nil
+}
+func (r *Runtime) publish(snapshot *Snapshot) {
+	snapshot.revision = r.revision.Add(1)
+	r.current.Store(snapshot)
 }
 func (r *Runtime) Busy() bool          { return r.reloading.Load() || len(r.queue) > 0 }
 func (r *Runtime) Snapshot() *Snapshot { return r.current.Load() }
@@ -113,7 +123,7 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	base, err := LoadDictionary(filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"))
+	w, p, err := loadDictionaryRows(filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"))
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +145,7 @@ func (r *Runtime) load() (*Snapshot, error) {
 	} else if !os.IsNotExist(err) {
 		user.Issues = append(user.Issues, "无法读取设置，使用默认设置："+err.Error())
 	}
-	dictionary, report := MergeDictionary(base, user, enabled)
+	dictionary, report := mergeDictionaryRows(w, p, user, enabled)
 	if after, err := r.sourceStamp(); err != nil || after != stamp {
 		return nil, fmt.Errorf("加载时词库发生变化，请再次手动重新加载词库")
 	}
@@ -145,7 +155,7 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err := AtomicWrite(filepath.Join(r.Directory, "tmp/dictionary-load-issues.log"), []byte(strings.Join(user.Issues, "\n"))); err != nil {
 		user.Issues = append(user.Issues, err.Error())
 	}
-	return &Snapshot{dictionary, user, report.Summary()}, nil
+	return &Snapshot{Dictionary: dictionary, User: user, Report: report.Summary()}, nil
 }
 func (r *Runtime) run(ctx context.Context) {
 	defer close(r.done)
@@ -198,7 +208,7 @@ func (r *Runtime) run(ctx context.Context) {
 					// Disk I/O is serialized separately from Record/Rank.
 					usageErr := r.Usage.reloadCounts()
 					if usageErr == nil {
-						r.current.Store(snapshot)
+						r.publish(snapshot)
 					} else {
 						err = usageErr
 					}
@@ -206,6 +216,7 @@ func (r *Runtime) run(ctx context.Context) {
 				r.setError(err)
 			}
 			r.mutation.Unlock()
+			debug.FreeOSMemory()
 			r.reloading.Store(false)
 		}
 	}
@@ -233,7 +244,7 @@ func (r *Runtime) Exclude(word, code string) error {
 		return err
 	}
 	old := r.Snapshot()
-	r.current.Store(&Snapshot{old.Dictionary, user, old.Report})
+	r.publish(&Snapshot{Dictionary: old.Dictionary, User: user, Report: old.Report})
 	r.RequestReload()
 	return nil
 }

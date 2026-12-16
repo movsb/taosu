@@ -63,17 +63,28 @@ func PhraseCode(word string, roots map[rune]string) string {
 // Short exact codes retain their original order; full codes and completions use
 // Pinyin frequency, then original weight/order as stable tie breakers.
 func MergeDictionary(base *Dictionary, user *UserSnapshot, enabled bool) (*Dictionary, MergeReport) {
-	var w, p []dictionaryRow
-	for _, row := range base.wubi {
+	return mergeDictionaryRows(append([]dictionaryRow(nil), base.wubi...), append([]dictionaryRow(nil), base.pinyin...), user, enabled)
+}
+
+// mergeDictionaryRows consumes parsed rows, avoiding a temporary indexed base
+// dictionary and another pair of full row arrays in the resident runtime.
+func mergeDictionaryRows(w, p []dictionaryRow, user *UserSnapshot, enabled bool) (*Dictionary, MergeReport) {
+	filtered := w[:0]
+	for _, row := range w {
 		if !user.Excluded(row.text, row.code) {
-			w = append(w, row)
+			filtered = append(filtered, row)
 		}
 	}
-	for _, row := range base.pinyin {
+	clear(w[len(filtered):])
+	w = filtered
+	filtered = p[:0]
+	for _, row := range p {
 		if !user.Excluded(row.text, "") {
-			p = append(p, row)
+			filtered = append(filtered, row)
 		}
 	}
+	clear(p[len(filtered):])
+	p = filtered
 	order := 0
 	for _, row := range p {
 		if row.order >= order {
@@ -107,6 +118,7 @@ func MergeDictionary(base *Dictionary, user *UserSnapshot, enabled bool) (*Dicti
 			seen[key] = true
 		}
 	}
+	clear(w[len(unique):])
 	w = unique
 	report.OriginalEntries = len(w)
 	frequencies := make(map[string]float64)

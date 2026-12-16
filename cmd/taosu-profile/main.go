@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"runtime/pprof"
 	"time"
 
 	"taosu/internal/core"
@@ -15,7 +16,7 @@ func memory(label string) {
 	runtime.GC()
 	var stats runtime.MemStats
 	runtime.ReadMemStats(&stats)
-	fmt.Printf("%s heap_alloc_mib=%.2f heap_sys_mib=%.2f\n", label, float64(stats.HeapAlloc)/(1024*1024), float64(stats.HeapSys)/(1024*1024))
+	fmt.Printf("%s heap_alloc_mib=%.2f heap_sys_mib=%.2f heap_released_mib=%.2f runtime_ready_mib=%.2f\n", label, float64(stats.HeapAlloc)/(1024*1024), float64(stats.HeapSys)/(1024*1024), float64(stats.HeapReleased)/(1024*1024), float64(stats.Sys-stats.HeapReleased)/(1024*1024))
 }
 func wait(session *core.Session) error {
 	deadline := time.Now().Add(35 * time.Second)
@@ -31,6 +32,7 @@ func wait(session *core.Session) error {
 func run() error {
 	resources := flag.String("resources", ".", "基础词库目录")
 	query := flag.String("query", "", "扩展查询程序")
+	heapProfile := flag.String("heap-profile", "", "输出最终存活堆 profile")
 	external := flag.Bool("external", false, "测量扩展查询、翻页和取消")
 	flag.Parse()
 	directory, err := os.MkdirTemp("", "taosu-profile-")
@@ -84,6 +86,17 @@ func run() error {
 		return fmt.Errorf("%s", message)
 	}
 	memory("reloaded")
+	if *heapProfile != "" {
+		file, err := os.Create(*heapProfile)
+		if err != nil {
+			return err
+		}
+		if err := pprof.WriteHeapProfile(file); err != nil {
+			file.Close()
+			return err
+		}
+		return file.Close()
+	}
 	return nil
 }
 func main() {

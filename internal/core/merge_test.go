@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -120,4 +121,35 @@ func realDictionaryDirectory() string {
 		return directory
 	}
 	return filepath.Join("..", "..")
+}
+
+func TestResidentMergeMatchesImmutableMerge(t *testing.T) {
+	resources := realDictionaryDirectory()
+	wubi, pinyin := filepath.Join(resources, "wubi86_jidian.txt"), filepath.Join(resources, "pinyin_simp.txt")
+	if _, err := os.Stat(wubi); os.IsNotExist(err) {
+		t.Skip("未下载实际词库")
+	}
+	base, err := LoadDictionary(wubi, pinyin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, _ := LoadUser(t.TempDir())
+	want, _ := MergeDictionary(base, user, true)
+	w, p, err := loadDictionaryRows(wubi, pinyin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := mergeDictionaryRows(w, p, user, true)
+	for mode, rows := range map[Mode][]dictionaryRow{Wubi: want.wubi, Pinyin: want.pinyin} {
+		seen := make(map[string]bool)
+		for _, row := range rows {
+			if seen[row.code] {
+				continue
+			}
+			seen[row.code] = true
+			if !reflect.DeepEqual(got.Lookup(mode, row.code), want.Lookup(mode, row.code)) {
+				t.Fatalf("resident merge changed candidate order for mode %d code %s", mode, row.code)
+			}
+		}
+	}
 }
