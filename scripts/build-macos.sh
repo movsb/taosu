@@ -13,22 +13,19 @@ if [ ! -f pinyin_simp.txt ]; then
 fi
 dicts+=(pinyin_simp.txt)
 app="$PWD/build/桃酥.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/module-cache
+mkdir -p build/module-cache
 ./scripts/test.sh
-rm -rf "$app/Contents/MacOS"
-mkdir -p "$app/Contents/MacOS"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
-  "$app/Contents/Resources/CookieTemplate.tiff" "$PWD/build/menu-icon-preview.png"
+  "$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
 printf '%s\n' "$PWD" > "$app/Contents/Resources/DevelopmentSourcePath.txt"
-rm -f "$app/Contents/Resources/"*.dict.yaml "$app/Contents/Resources/"wubi*.txt "$app/Contents/Resources/pinyin_simp.txt"
-rm -rf "$app/Contents/Resources/external" "$app/Contents/Resources/cn_dicts"
 for dict in "${dicts[@]}"; do
   case "$dict" in
     wubi86_jidian.txt|pinyin_simp.txt) cp "$dict" "$app/Contents/Resources/" ;;
   esac
 done
-rm -rf "$app/Contents/Resources/licenses"
 ditto licenses "$app/Contents/Resources/licenses"
 ice_dicts=(cn_dicts/*.txt)
 if [ ${#ice_dicts[@]} -gt 0 ]; then
@@ -42,7 +39,7 @@ GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCo
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
 
-./scripts/build-external-query.sh "$app/Contents/MacOS/TaosuQuery"
+./scripts/build-taosu-query.sh "$app/Contents/MacOS/TaosuQuery"
 codesign --force --sign - "$app/Contents/MacOS/TaosuQuery"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

@@ -125,7 +125,7 @@ func TestQueryIndices(t *testing.T) {
 		}
 		count := binary.LittleEndian.Uint64(data[8:16])
 		size := binary.LittleEndian.Uint64(data[16:24])
-		if string(data[:8]) != "WUBIIDX1" || count != uint64(len(want)) || uint64(len(data)) != 24+count*24+size {
+		if string(data[:8]) != "TAOSIDX1" || count != uint64(len(want)) || uint64(len(data)) != 24+count*24+size {
 			t.Fatalf("invalid index header for %s", name)
 		}
 		blob := data[24+count*24:]

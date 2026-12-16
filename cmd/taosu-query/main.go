@@ -165,7 +165,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 	roots := map[rune]string{}
 	weights := map[rune]float64{}
 	rootSeen := map[string]bool{}
-	// Only resident Wubi roots determine generated codes, as in the Swift merger.
+	// Only resident Wubi roots determine generated codes.
 
 	var wubiDirectories []dictionaryPath
 	if !pinyin {
@@ -397,7 +397,7 @@ func main() {
 	}
 }
 
-// Optional WUBIIDX1 export: a 24-byte header, 24-byte
+// Optional TAOSIDX1 export: a 24-byte header, 24-byte
 // little-endian records, then UTF-8 text/code bytes. Consumers map it read-only.
 type indexItem struct{ text, code string }
 
@@ -419,7 +419,7 @@ func writeIndex(path string, items []indexItem) (err error) {
 	if size > math.MaxUint32 {
 		return fmt.Errorf("查询结果超过索引大小限制")
 	}
-	if _, err = writer.WriteString("WUBIIDX1"); err != nil {
+	if _, err = writer.WriteString("TAOSIDX1"); err != nil {
 		return err
 	}
 	if err = binary.Write(writer, binary.LittleEndian, uint64(len(items))); err != nil {

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 bash tests/dictionary-conversion.sh
 mkdir -p build/module-cache
 GOCACHE="$PWD/build/go-cache" go test ./...
-GOCACHE="$PWD/build/go-cache" go build -o build/test-external-query ./cmd/taosu-query
+GOCACHE="$PWD/build/go-cache" go build -o build/test-taosu-query ./cmd/taosu-query
 xcrun swiftc -module-cache-path "$PWD/build/module-cache" \
 	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/ProcessLifecycle.swift \
 	tests/KeyEventTests.swift tests/ProcessLifecycleTests.swift tests/main.swift -o build/tests

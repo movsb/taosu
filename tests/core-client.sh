@@ -11,4 +11,4 @@ trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/resources"
 printf '你\twq\n好\tvbg\n' > "$fixture/resources/wubi86_jidian.txt"
 printf '你\tni\n好\thao\n' > "$fixture/resources/pinyin_simp.txt"
-build/core-client-tests "$PWD/build/test-core" "$fixture/resources" "$fixture/user" "$PWD/build/test-external-query"
+build/core-client-tests "$PWD/build/test-core" "$fixture/resources" "$fixture/user" "$PWD/build/test-taosu-query"

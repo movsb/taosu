@@ -13,4 +13,4 @@ xcrun clang++ "${flags[@]}" windows/tests/core_client_test.cpp "${objects[@]}" -
 xcrun clang++ "${flags[@]}" windows/tools/core_cli.cpp "${objects[@]}" -o build/core-cpp-cli
 xcrun clang++ "${flags[@]}" windows/tests/host_test.cpp "${objects[@]}" -o build/core-cpp-host-tests
 build/core-cpp-host-tests
-python3 tests/core-client.py --client build/core-cpp-client-tests --core build/test-core --query build/test-external-query --cli build/core-cpp-cli
+python3 tests/core-client.py --client build/core-cpp-client-tests --core build/test-core --query build/test-taosu-query --cli build/core-cpp-cli
