@@ -23,13 +23,13 @@ func run() error {
 	}
 	name := "Taosu"
 	if runtime.GOOS == "darwin" {
-		name = "Wubi"
+		name = "桃酥"
 	}
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	queryName := "WubiExternalQuery"
+	queryName := "TaosuQuery"
 	if runtime.GOOS == "windows" {
 		queryName += ".exe"
 	}

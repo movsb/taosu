@@ -71,7 +71,7 @@ python3 scripts/check-windows-cross.py --arch arm64 --package
 默认 Release，运行原生适配与接口测试后打包。无 Go 时可复用同架构 Go 产物：
 
 ```powershell
-./scripts/build-windows.ps1 -Architecture ARM64 -CoreExecutable C:\Taosu\TaosuCore.exe -QueryExecutable C:\Taosu\WubiExternalQuery.exe
+./scripts/build-windows.ps1 -Architecture ARM64 -CoreExecutable C:\Taosu\TaosuCore.exe -QueryExecutable C:\Taosu\TaosuQuery.exe
 ```
 
 脚本核对两个 Go 程序的 PE 架构。打包后运行 `smoke-windows.ps1` 验证实际服务联动。新版完整 MSVC 构建、安装回退及菜单更新流程仍需端到端验收；旧 C++ 核心的 MSVC 测试结果不能代替新版验证。

@@ -15,6 +15,8 @@ dicts+=(pinyin_simp.txt)
 app="$PWD/build/桃酥.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/module-cache
 ./scripts/test.sh
+rm -rf "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS"
 cp macos/Info.plist "$app/Contents/Info.plist"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
   "$app/Contents/Resources/CookieTemplate.tiff" "$PWD/build/menu-icon-preview.png"
@@ -40,8 +42,8 @@ GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCo
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
 
-./scripts/build-external-query.sh "$app/Contents/MacOS/WubiExternalQuery"
-codesign --force --sign - "$app/Contents/MacOS/WubiExternalQuery"
+./scripts/build-external-query.sh "$app/Contents/MacOS/TaosuQuery"
+codesign --force --sign - "$app/Contents/MacOS/TaosuQuery"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "构建完成：$app"

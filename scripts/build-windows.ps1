@@ -41,7 +41,7 @@ try {
 		$offset = [BitConverter]::ToInt32($bytes, 60)
 		$machine = if ($Architecture -eq 'ARM64') { 0xaa64 } else { 0x8664 }
 		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw '查询程序的 PE 架构与目标不匹配。' }
-		Copy-Item $helper "$packageDirectory/WubiExternalQuery.exe"
+		Copy-Item $helper "$packageDirectory/TaosuQuery.exe"
 	} else {
 		Copy-Item cmd/taosu-query/main.go $staging
 		Copy-Item cmd/taosu-query/dictionaries/README.md "$staging/dictionaries/"
@@ -52,9 +52,9 @@ try {
 		$env:GOOS = 'windows'
 		$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
 		$env:CGO_ENABLED = '0'
-		Invoke-Checked { go build -o "$packageDirectory/WubiExternalQuery.exe" $staging }
+		Invoke-Checked { go build -o "$packageDirectory/TaosuQuery.exe" $staging }
 	}
-	foreach ($binary in @('TaosuCore.exe', 'WubiExternalQuery.exe')) {
+	foreach ($binary in @('TaosuCore.exe', 'TaosuQuery.exe')) {
 		$bytes = [IO.File]::ReadAllBytes((Join-Path $packageDirectory $binary))
 		if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4d -or $bytes[1] -ne 0x5a) { throw "$binary 不是有效 PE 文件。" }
 		$offset = [BitConverter]::ToInt32($bytes, 60)

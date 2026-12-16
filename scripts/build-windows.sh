@@ -11,8 +11,9 @@ output="$PWD/build/windows-$arch"
 for dictionary in wubi86_jidian.txt pinyin_simp.txt; do
 	if [ ! -f "$dictionary" ]; then echo "缺少词库：$dictionary，请先运行下载脚本" >&2; exit 1; fi
 done
+rm -rf "$output"
 mkdir -p "$output/licenses" "$output/resources"
-GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-external-query.sh "$output/WubiExternalQuery.exe"
+GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-external-query.sh "$output/TaosuQuery.exe"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-H=windowsgui' -o "$output/TaosuCore.exe" ./cmd/taosu-core
 shasum -a 256 "$output/TaosuCore.exe" | cut -d ' ' -f 1 > "$output/resources/CoreVersion.txt"
 cp wubi86_jidian.txt pinyin_simp.txt "$output/resources/"

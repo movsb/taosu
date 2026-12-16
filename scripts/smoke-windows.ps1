@@ -25,7 +25,7 @@ try {
 	$userDirectory = Join-Path $temporary 'user'
 	New-Item -ItemType Directory -Force "$fixture/resources", "$userDirectory/external" | Out-Null
 	Copy-Item $core "$fixture/TaosuCore.exe"
-	Copy-Item (Join-Path $package 'WubiExternalQuery.exe') "$fixture/WubiExternalQuery.exe"
+	Copy-Item (Join-Path $package 'TaosuQuery.exe') "$fixture/TaosuQuery.exe"
 	Copy-Item (Join-Path $package 'resources/CoreVersion.txt') "$fixture/resources/CoreVersion.txt"
 	$utf8 = [Text.UTF8Encoding]::new($false)
 	[IO.File]::WriteAllText("$fixture/resources/wubi86_jidian.txt", "你`twq`n好`tvbg`n", $utf8)
@@ -34,7 +34,7 @@ try {
 	$clientTest = Join-Path $package 'taosu_core_client_tests.exe'
 	& $clientTest --launch $fixture $userDirectory
 	if ($LASTEXITCODE -ne 0) { throw 'C++ 与 Go 核心服务联动测试失败。' }
-	$helper = Join-Path $package 'WubiExternalQuery.exe'
+	$helper = Join-Path $package 'TaosuQuery.exe'
 	$unicode = & $helper unicode command
 	if ($LASTEXITCODE -ne 0) { throw 'Unicode 查询程序运行失败。' }
 	$results = $unicode | ConvertFrom-Json

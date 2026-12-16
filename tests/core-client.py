@@ -24,7 +24,7 @@ def main():
 	resources.mkdir(parents=True)
 	try:
 		shutil.copy2(args.core, install / ("TaosuCore" + executable_suffix))
-		shutil.copy2(args.query, install / ("WubiExternalQuery" + executable_suffix))
+		shutil.copy2(args.query, install / ("TaosuQuery" + executable_suffix))
 		(resources / "CoreVersion.txt").write_text(hashlib.sha256(args.core.read_bytes()).hexdigest() + "\n")
 		(resources / "wubi86_jidian.txt").write_text("你\twq\n好\tvbg\n", encoding="utf-8")
 		(resources / "pinyin_simp.txt").write_text("你\tni\n好\thao\n", encoding="utf-8")

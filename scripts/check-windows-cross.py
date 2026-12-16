@@ -109,7 +109,7 @@ def package_preview(architecture, binaries):
 	with tempfile.TemporaryDirectory(prefix=".windows-preview-", dir=ROOT / "build") as temporary:
 		stage=Path(temporary)/f"taosu-windows-{architecture}-preview"
 		stage.mkdir()
-		for name in ("WubiExternalQuery.exe", "TaosuCore.exe"):
+		for name in ("TaosuQuery.exe", "TaosuCore.exe"):
 			shutil.copy2(query_package/name,stage/name)
 		for directory in ("resources","licenses"):
 			shutil.copytree(query_package/directory,stage/directory)

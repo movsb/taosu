@@ -1,5 +1,5 @@
-// WubiExternalQuery is a short-lived, platform-independent dictionary query helper.
-// Usage: WubiExternalQuery RESOURCE_DIRECTORY USER_DIRECTORY CODE
+// TaosuQuery is a short-lived, platform-independent dictionary query helper.
+// Usage: TaosuQuery RESOURCE_DIRECTORY USER_DIRECTORY CODE
 // stdout: JSON object with words and character readings; stderr: diagnostic; nonzero exit: failed query.
 package main
 
@@ -379,8 +379,8 @@ func main() {
 		args = args[1:]
 	}
 	if len(args) != 3 && !(len(args) == 5 && args[3] == "--index-dir") {
-		fmt.Fprintln(os.Stderr, "usage: WubiExternalQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]")
-		fmt.Fprintln(os.Stderr, "       WubiExternalQuery unicode QUERY")
+		fmt.Fprintln(os.Stderr, "usage: TaosuQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]")
+		fmt.Fprintln(os.Stderr, "       TaosuQuery unicode QUERY")
 		os.Exit(2)
 	}
 	words, err := queryByMode(args[0], args[1], args[2], pinyin)
