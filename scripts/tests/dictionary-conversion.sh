@@ -7,7 +7,7 @@ printf '# copyright\r\n---\r\nname: fixture\r\n...\r\n甲\tjiǎ\t100\tstem\r\n# 
 printf '甲\tjia\n乙\t\n女\tnv\n' > "$temporary/expected"
 python3 scripts/normalize-external-dict.py "$temporary/source" "$temporary/actual" --kind pinyin --rime
 cmp "$temporary/expected" "$temporary/actual"
-rg -q copyright "$temporary/actual.md"
+grep -q copyright "$temporary/actual.md"
 printf '甲\t\n乙\t\n女\t\n' > "$temporary/expected"
 python3 scripts/normalize-external-dict.py "$temporary/source" "$temporary/actual" --kind wubi --rime
 cmp "$temporary/expected" "$temporary/actual"
