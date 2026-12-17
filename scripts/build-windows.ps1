@@ -62,7 +62,7 @@ try {
 	$packageBinaries = @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'taosu_cli.exe', 'taosu_benchmark.exe', 'taosu_tsf_dll_tests.exe', 'taosu_language_bar_tests.exe', 'taosu_core_client_tests.exe', 'taosu_host_tests.exe')
 	Get-ChildItem $packageDirectory -File | Where-Object { $_.Extension -in @('.exe', '.dll') -and $_.Name -notin $packageBinaries } | Remove-Item
 	Copy-Item scripts/register-windows.ps1, scripts/unregister-windows.ps1, scripts/install-windows.ps1, scripts/uninstall-windows.ps1, scripts/smoke-windows.ps1 $packageDirectory
-	@{ architecture = $Architecture; developmentSourcePath = $repo; experimental = $true; service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}' } | ConvertTo-Json | Set-Content -Encoding UTF8 "$packageDirectory/package.json"
+	@{ architecture = $Architecture; experimental = $true; service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}' } | ConvertTo-Json | Set-Content -Encoding UTF8 "$packageDirectory/package.json"
 	Write-Host "已构建 TSF DLL、核心调试程序及查询程序：$packageDirectory（请先在测试虚拟机验证）"
 } finally {
 	$env:GOOS = $previousGOOS

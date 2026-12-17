@@ -10,7 +10,6 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
 	"$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
-printf '%s\n' "$PWD" > "$app/Contents/Resources/DevelopmentSourcePath.txt"
 python3 scripts/build-third-party-notices.py "$app/Contents/Resources/ThirdPartyNotices.txt"
 
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \

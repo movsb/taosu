@@ -71,11 +71,6 @@ int main() {
 	SysFreeString(text);
 	Menu menu;
 	CHECK(SUCCEEDED(bar->InitMenu(&menu)) && menu.labels.size() == 3);
-	bar->rebuild = [] {};
-	Menu development_menu;
-	CHECK(SUCCEEDED(bar->InitMenu(&development_menu)) &&
-		  development_menu.labels.size() == 4);
-	CHECK(development_menu.labels[3] == L"重新构建并加载输入法");
 	CHECK(menu.labels[1] == L"重新加载词库" &&
 		  menu.labels[2] == L"打开用户词库目录");
 	bool reloaded = false;

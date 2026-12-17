@@ -12,7 +12,7 @@ if [ "$identifier" != 'com.movsb.inputmethod.Taosu' ]; then
 	echo "包标识不匹配，停止替换：$installed" >&2
 	exit 1
 fi
-# InputMethodKit launches the menu command without the shell's Homebrew PATH.
+# Include common Go installation paths when the caller's PATH is minimal.
 if ! command -v go >/dev/null 2>&1; then
 	export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 fi

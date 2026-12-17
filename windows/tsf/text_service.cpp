@@ -550,43 +550,7 @@ class TextService final : public ITfTextInputProcessorEx,
 			bar->Release();
 			language_bar_->reload = window_->reload;
 			language_bar_->open_directory = window_->open_directory;
-			try {
-				auto text =
-					read_optional_file(module_directory() / L"package.json");
-				if (text.compare(0, 3, "\xef\xbb\xbf") == 0)
-					text.erase(0, 3);
-				auto manifest = Json::parse(text);
-				auto source = manifest.object().find("developmentSourcePath");
-				if (source != manifest.object().end()) {
-					auto script =
-						std::filesystem::u8path(source->second.string()) /
-						L"scripts/reload-windows.ps1";
-					if (std::filesystem::is_regular_file(script))
-						language_bar_->rebuild = [script] {
-							std::wstring parameters =
-								L"-NoProfile -ExecutionPolicy Bypass -File \"" +
-								script.wstring() + L"\" -Architecture ";
-#if defined(_M_ARM64) || defined(__aarch64__)
-							parameters += L"ARM64";
-#else
-							parameters += L"x64";
-#endif
-							wchar_t system[MAX_PATH]{};
-							if (!GetSystemDirectoryW(system, MAX_PATH))
-								throw std::runtime_error("无法定位 PowerShell");
-							auto powershell =
-								std::filesystem::path(system) /
-								L"WindowsPowerShell/v1.0/powershell.exe";
-							if (reinterpret_cast<INT_PTR>(ShellExecuteW(
-									nullptr, L"open", powershell.c_str(),
-									parameters.c_str(), nullptr,
-									SW_SHOWNORMAL)) <= 32)
-								throw std::runtime_error("无法启动更新脚本");
-						};
-				}
-			} catch (...) { /* Relocatable distribution packages need no
-							   source-update command. */
-			}
+
 
 			ComPtr<ITfLangBarItemMgr> items;
 			if (SUCCEEDED(manager_.as(items)))

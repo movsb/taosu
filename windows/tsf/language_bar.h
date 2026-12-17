@@ -14,7 +14,7 @@ class LanguageBar final : public ITfLangBarItemButton, public ITfSource {
 	std::wstring label() const;
 
   public:
-	std::function<void()> reload, open_directory, rebuild;
+	std::function<void()> reload, open_directory;
 	void set_mode(Mode mode);
 	void disconnect();
 	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **) override;

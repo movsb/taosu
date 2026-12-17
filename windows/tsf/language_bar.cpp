@@ -25,7 +25,6 @@ void LanguageBar::set_mode(Mode mode) {
 void LanguageBar::disconnect() {
 	reload = {};
 	open_directory = {};
-	rebuild = {};
 	sink_.reset();
 }
 HRESULT LanguageBar::QueryInterface(REFIID iid, void **result) {
@@ -98,9 +97,6 @@ HRESULT LanguageBar::InitMenu(ITfMenu *menu) {
 	if (SUCCEEDED(status))
 		status = menu->AddMenuItem(2, 0, nullptr, nullptr, L"打开用户词库目录",
 								   8, nullptr);
-	if (SUCCEEDED(status) && rebuild)
-		status = menu->AddMenuItem(3, 0, nullptr, nullptr,
-								   L"重新构建并加载输入法", 10, nullptr);
 	return status;
 }
 HRESULT LanguageBar::OnMenuSelect(UINT command) {
@@ -113,10 +109,7 @@ HRESULT LanguageBar::OnMenuSelect(UINT command) {
 			auto action = open_directory;
 			action();
 		}
-		if (command == 3 && rebuild) {
-			auto action = rebuild;
-			action();
-		}
+
 		return S_OK;
 	} catch (...) {
 		return E_FAIL;

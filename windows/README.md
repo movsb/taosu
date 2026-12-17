@@ -74,9 +74,9 @@ python3 scripts/check-windows-cross.py --arch arm64 --package
 ./scripts/build-windows.ps1 -Architecture ARM64 -CoreExecutable C:\Taosu\TaosuCore.exe -QueryExecutable C:\Taosu\TaosuQuery.exe
 ```
 
-脚本核对两个 Go 程序的 PE 架构。打包后运行 `smoke-windows.ps1` 验证实际服务联动。新版完整 MSVC 构建、安装回退及菜单更新流程仍需端到端验收；旧 C++ 核心的 MSVC 测试结果不能代替新版验证。
+脚本核对两个 Go 程序的 PE 架构。打包后运行 `smoke-windows.ps1` 验证实际服务联动。新版完整 MSVC 构建、安装回退及手动更新流程仍需端到端验收；旧 C++ 核心的 MSVC 测试结果不能代替新版验证。
 
-开发包语言栏可调用 `reload-windows.ps1` 重新构建，日志在 `%LOCALAPPDATA%\Taosu\logs\reload.log`，同架构使用命名互斥锁避免并行更新。
+在源码目录手动执行 `./scripts/reload-windows.ps1 -Architecture x64`（ARM64 使用 `-Architecture ARM64`）重新构建并安装；语言栏不提供构建入口。日志在 `%LOCALAPPDATA%\Taosu\logs\reload.log`，同架构使用命名互斥锁避免并行更新。
 
 ## 调试与性能
 
