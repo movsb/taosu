@@ -11,8 +11,8 @@ import (
 func testRuntime(t *testing.T) *Runtime {
 	t.Helper()
 	resources, dir := t.TempDir(), t.TempDir()
-	writeFixture(t, filepath.Join(resources, "wubi86_jidian.txt"), "你\twq\n好\tvbg\n")
-	writeFixture(t, filepath.Join(resources, "pinyin_simp.txt"), "你\tni\n好\thao\n")
+	writeFixture(t, filepath.Join(dir, "wubi.txt"), "你\twq\n好\tvbg\n")
+	writeFixture(t, filepath.Join(dir, "pinyin.txt"), "你\tni\n好\thao\n")
 	r, err := NewRuntime(resources, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -170,4 +170,35 @@ func TestIdleSessionDoesNotRetainReplacedSnapshot(t *testing.T) {
 		t.Fatal("session did not refresh after dictionary replacement")
 	}
 	runtime.KeepAlive(session)
+}
+
+func TestRuntimeDoesNotLoadBundledDictionaries(t *testing.T) {
+	resources, directory := t.TempDir(), t.TempDir()
+	writeFixture(t, filepath.Join(resources, "wubi86_jidian.txt"), "你\twq\n")
+	writeFixture(t, filepath.Join(resources, "pinyin_simp.txt"), "你\tni\n")
+	writeFixture(t, filepath.Join(resources, "external/wubi.txt"), "好\tvbg\n")
+	r, err := NewRuntime(resources, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	check := func() {
+		t.Helper()
+		d := r.Snapshot().Dictionary
+		if len(d.wubi) != 0 || len(d.pinyin) != 0 || len(d.readings) != 0 || len(d.reverse) != 0 {
+			t.Fatal("bundled dictionaries entered the resident snapshot")
+		}
+	}
+	check()
+	before := r.Snapshot()
+	r.RequestReload()
+	awaitRuntime(t, func() bool { return r.Snapshot() != before && !r.Busy() })
+	check()
+	if err := r.AddPhrase("你好", "ni hao"); err != nil {
+		t.Fatal(err)
+	}
+	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "nihao")) == 1 })
+	if len(r.Lookup(Wubi, "wqvb")) != 0 {
+		t.Fatal("external roots were loaded implicitly")
+	}
 }

@@ -259,3 +259,16 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 	}
 	return result
 }
+
+// Personal dictionaries are optional; bundled external files are never loaded here.
+func loadOptionalRows(path string, pinyin bool) ([]dictionaryRow, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readRows(f, pinyin)
+}

@@ -1,1 +1,1 @@
-`scripts/build-taosu-query.sh` stages the bundled TXT dictionaries here in a temporary copy of the Go package. This file lets standalone builds and tests use the same source without downloading dictionaries.
+`scripts/build-taosu-query.sh` stages TXT files from `dicts/external/bundle/` into `external/bundle/` here in a temporary copy of the Go package. All files are read only during external queries: `wubi*.txt` uses Wubi codes and other TXT files use Pinyin. This file allows standalone builds and tests without downloading dictionaries.

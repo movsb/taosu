@@ -80,7 +80,7 @@ func TestIceDictionaries(t *testing.T) {
 	root := t.TempDir()
 	resources, data := filepath.Join(root, "resources"), filepath.Join(root, "user")
 	// Longest normal code, weight as tie-breaker, and the first equal-weight row win.
-	writeFixture(t, resources, "wubi86_jidian.txt", "重\ttg\n重\ttgjf\t10\n重\tzzzz\t999\n重\tagjf\t1\n中\tkhk\t1\n中\tkhkk\t2\n国\tlgyi\n人\twwww\n")
+	writeFixture(t, filepath.Join(resources, "external"), "wubi86_jidian.txt", "重\ttg\n重\ttgjf\t10\n重\tzzzz\t999\n重\tagjf\t1\n中\tkhk\t1\n中\tkhkk\t2\n国\tlgyi\n人\twwww\n")
 	writeFixture(t, filepath.Join(resources, "cn_dicts"), "8105.txt", "重\tzhong\n重\tchong\n中\tzhong\n国\tguo\n人\tren\n")
 	writeFixture(t, filepath.Join(resources, "cn_dicts"), "base.txt", "重中\tchong zhong\n重中国\tzhong zhong guo\n重中国人\tzhong zhong guo ren\n重中国中人\tzhong zhong guo zhong ren\n未知\twei zhi\n重A\tzhong a\n错误格式\tcuo\n")
 	writeFixture(t, filepath.Join(data, "cn_dicts"), "custom.txt", "重中\tzhong zhong\n中重\tzhong chong\n")

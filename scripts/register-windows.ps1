@@ -1,7 +1,7 @@
 ﻿param([string]$PackageDirectory = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $package = (Resolve-Path $PackageDirectory).Path
-foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'resources/wubi86_jidian.txt', 'resources/pinyin_simp.txt', 'package.json')) {
+foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'package.json')) {
 	if (!(Test-Path (Join-Path $package $required) -PathType Leaf)) { throw "缺少文件：$required。请指定完整的 Windows 构建产物目录。" }
 }
 $manifest = Get-Content -Raw (Join-Path $package 'package.json') | ConvertFrom-Json

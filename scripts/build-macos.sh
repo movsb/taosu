@@ -2,16 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 shopt -s nullglob
-dicts=(wubi*.txt)
-if [ ${#dicts[@]} -eq 0 ]; then
-  echo '没有词库，请先运行 ./scripts/get-dicts.sh' >&2
-  exit 1
-fi
-if [ ! -f pinyin_simp.txt ]; then
-  echo '没有拼音词库，请先运行 ./scripts/get-pinyin-dict.sh' >&2
-  exit 1
-fi
-dicts+=(pinyin_simp.txt)
 app="$PWD/build/桃酥.app"
 mkdir -p build/module-cache
 ./scripts/test.sh
@@ -19,22 +9,16 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
-  "$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
+	"$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
 printf '%s\n' "$PWD" > "$app/Contents/Resources/DevelopmentSourcePath.txt"
-for dict in "${dicts[@]}"; do
-  case "$dict" in
-    wubi86_jidian.txt|pinyin_simp.txt) cp "$dict" "$app/Contents/Resources/" ;;
-  esac
-done
 ditto licenses "$app/Contents/Resources/licenses"
-ice_dicts=(cn_dicts/*.txt)
-if [ ${#ice_dicts[@]} -gt 0 ]; then
-  cp cn_dicts/LICENSE "$app/Contents/Resources/licenses/rime-ice-LICENSE.txt"
+if [ -f dicts/external/bundle/LICENSE ]; then
+	cp dicts/external/bundle/LICENSE "$app/Contents/Resources/licenses/rime-ice-LICENSE.txt"
 fi
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
-  -target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
+	-target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
 	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \
-  -o "$app/Contents/MacOS/Taosu"
+	-o "$app/Contents/MacOS/Taosu"
 GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"

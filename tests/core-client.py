@@ -28,10 +28,10 @@ def main():
 	try:
 		shutil.copy2(args.core, install / ("TaosuCore" + executable_suffix))
 		shutil.copy2(args.query, install / ("TaosuQuery" + executable_suffix))
-		(resources / "wubi86_jidian.txt").write_text("你\twq\n好\tvbg\n", encoding="utf-8")
-		(resources / "pinyin_simp.txt").write_text("你\tni\n好\thao\n", encoding="utf-8")
 		user = root / "user"
 		(user / "external").mkdir(parents=True)
+		(user / "wubi.txt").write_text("你\twq\n好\tvbg\n", encoding="utf-8")
+		(user / "pinyin.txt").write_text("你\tni\n好\thao\n", encoding="utf-8")
 		(user / "external/test.txt").write_text("你好好\twvvb\n", encoding="utf-8")
 		# Missing installation executables make any fallback launch fail the test.
 		mismatch_user = root / "mismatch-user"

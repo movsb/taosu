@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}'
 $package = (Resolve-Path $PackageDirectory).Path
-foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'resources/wubi86_jidian.txt', 'resources/pinyin_simp.txt', 'resources/CoreVersion.txt', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) {
+foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'resources/CoreVersion.txt', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) {
 	if (!(Test-Path (Join-Path $package $required) -PathType Leaf)) { throw "缺少完整安装文件：$required" }
 }
 $coreIdentity = (Get-Content -Raw (Join-Path $package 'resources/CoreVersion.txt')).Trim()

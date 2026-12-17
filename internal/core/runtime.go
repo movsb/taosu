@@ -99,7 +99,7 @@ func (r *Runtime) RequestReload() {
 }
 func (r *Runtime) sourceFiles() []string {
 	return []string{
-		filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"),
+		filepath.Join(r.Directory, "wubi.txt"), filepath.Join(r.Directory, "pinyin.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
 	}
 }
@@ -123,7 +123,11 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, p, err := loadDictionaryRows(filepath.Join(r.Resources, "wubi86_jidian.txt"), filepath.Join(r.Resources, "pinyin_simp.txt"))
+	w, err := loadOptionalRows(filepath.Join(r.Directory, "wubi.txt"), false)
+	if err != nil {
+		return nil, err
+	}
+	p, err := loadOptionalRows(filepath.Join(r.Directory, "pinyin.txt"), true)
 	if err != nil {
 		return nil, err
 	}

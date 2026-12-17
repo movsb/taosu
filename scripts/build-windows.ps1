@@ -18,13 +18,10 @@ function Invoke-Checked([scriptblock]$Command) {
 }
 Push-Location $repo
 try {
-	foreach ($dictionary in @('wubi86_jidian.txt', 'pinyin_simp.txt')) {
-		if (!(Test-Path $dictionary)) { throw "缺少 $dictionary，请先下载词库或从 Mac 复制。" }
-	}
 	Invoke-Checked { cmake -S windows -B $buildDirectory -A $Architecture }
 	Invoke-Checked { cmake --build $buildDirectory --config $Configuration }
 	Invoke-Checked { ctest --test-dir $buildDirectory -C $Configuration --output-on-failure }
-	New-Item -ItemType Directory -Force "$packageDirectory/resources", "$packageDirectory/licenses", "$staging/dictionaries/external", "$staging/dictionaries/cn_dicts" | Out-Null
+	New-Item -ItemType Directory -Force "$packageDirectory/resources", "$packageDirectory/licenses", "$staging/dictionaries/external/bundle" | Out-Null
 	$env:GOOS = 'windows'
 	$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
 	$env:CGO_ENABLED = '0'
@@ -45,9 +42,9 @@ try {
 	} else {
 		Copy-Item cmd/taosu-query/main.go $staging
 		Copy-Item cmd/taosu-query/dictionaries/README.md "$staging/dictionaries/"
-		Get-ChildItem -Path . -Filter 'wubi*.txt' | Where-Object Name -ne 'wubi86_jidian.txt' | Copy-Item -Destination "$staging/dictionaries/external/"
-		if (Test-Path cn_dicts) {
-			Get-ChildItem cn_dicts -Filter '*.txt' | Copy-Item -Destination "$staging/dictionaries/cn_dicts/"
+		$bundle = 'dicts/external/bundle'
+		if (Test-Path $bundle) {
+			Get-ChildItem $bundle -Filter '*.txt' | Copy-Item -Destination "$staging/dictionaries/external/bundle/"
 		}
 		$env:GOOS = 'windows'
 		$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
@@ -61,8 +58,8 @@ try {
 		$machine = if ($Architecture -eq 'ARM64') { 0xaa64 } else { 0x8664 }
 		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw "$binary 的 PE 架构与目标不匹配。" }
 	}
-	if (Test-Path cn_dicts/LICENSE) { Copy-Item cn_dicts/LICENSE "$packageDirectory/licenses/rime-ice-LICENSE" }
-	Copy-Item wubi86_jidian.txt, pinyin_simp.txt "$packageDirectory/resources/"
+	if (Test-Path dicts/external/bundle/LICENSE) { Copy-Item dicts/external/bundle/LICENSE "$packageDirectory/licenses/rime-ice-LICENSE" }
+	Remove-Item "$packageDirectory/resources/wubi86_jidian.txt", "$packageDirectory/resources/pinyin_simp.txt" -ErrorAction SilentlyContinue
 	Copy-Item licenses/* "$packageDirectory/licenses/"
 	Copy-Item "$buildDirectory/$Configuration/taosu_cli.exe", "$buildDirectory/$Configuration/taosu_benchmark.exe" $packageDirectory
 	Copy-Item "$buildDirectory/$Configuration/Taosu.dll" $packageDirectory

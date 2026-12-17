@@ -27,8 +27,8 @@ try {
 	Copy-Item $core "$fixture/TaosuCore.exe"
 	Copy-Item (Join-Path $package 'TaosuQuery.exe') "$fixture/TaosuQuery.exe"
 	$utf8 = [Text.UTF8Encoding]::new($false)
-	[IO.File]::WriteAllText("$fixture/resources/wubi86_jidian.txt", "你`twq`n好`tvbg`n", $utf8)
-	[IO.File]::WriteAllText("$fixture/resources/pinyin_simp.txt", "你`tni`n好`thao`n", $utf8)
+	[IO.File]::WriteAllText("$userDirectory/wubi.txt", "你`twq`n好`tvbg`n", $utf8)
+	[IO.File]::WriteAllText("$userDirectory/pinyin.txt", "你`tni`n好`thao`n", $utf8)
 	[IO.File]::WriteAllText("$userDirectory/external/test.txt", "你好好`twvvb`n", $utf8)
 	$clientTest = Join-Path $package 'taosu_core_client_tests.exe'
 	& $clientTest --launch $fixture $userDirectory
@@ -39,8 +39,6 @@ try {
 	$results = $unicode | ConvertFrom-Json
 	if (!($results | Where-Object text -eq ([string][char]0x2318))) { throw 'Unicode 搜索没有返回预期字符。' }
 	$cli = Join-Path $package 'taosu_cli.exe'
-	$wubi = Join-Path $package 'resources/wubi86_jidian.txt'
-	$pinyin = Join-Path $package 'resources/pinyin_simp.txt'
 	$output = @('u?command', ':enter', 'p?ni3hao3', ':enter') | & $cli $package (Join-Path $temporary 'cli-user')
 	if ($LASTEXITCODE -ne 0) { throw '输入核心联动测试失败。' }
 	$text = $output -join "`n"

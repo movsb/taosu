@@ -42,16 +42,14 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 		if err := os.MkdirAll(resources, 0700); err != nil {
 			t.Fatal(err)
 		}
-		for name, content := range map[string]string{"wubi86_jidian.txt": "你\twq\n", "pinyin_simp.txt": "你\tni\n"} {
-			if err := os.WriteFile(filepath.Join(resources, name), []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
 		executable := filepath.Join(dir, "TaosuCore.exe")
 		if err := os.WriteFile(executable, binary, 0700); err != nil {
 			t.Fatal(err)
 		}
 		return coreservice.Program{Executable: executable, Resources: resources, Query: filepath.Join(dir, "TaosuQuery.exe")}
+	}
+	if err := core.AtomicWrite(filepath.Join(data, "wubi.txt"), []byte("你\twq\n")); err != nil {
+		t.Fatal(err)
 	}
 	old, next := makeProgram("版本 A"), makeProgram("版本 B")
 	command := func(program coreservice.Program, activate bool) *exec.Cmd {

@@ -153,10 +153,10 @@ func TestProtocolVersion(t *testing.T) {
 
 func TestSharedRuntimeLearnsAcrossConnections(t *testing.T) {
 	resources, directory := t.TempDir(), t.TempDir()
-	if err := core.AtomicWrite(filepath.Join(resources, "wubi86_jidian.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
+	if err := core.AtomicWrite(filepath.Join(directory, "wubi.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.AtomicWrite(filepath.Join(resources, "pinyin_simp.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
+	if err := core.AtomicWrite(filepath.Join(directory, "pinyin.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
 		t.Fatal(err)
 	}
 	runtime, err := core.NewRuntime(resources, directory)
@@ -219,10 +219,10 @@ func (serviceQueries) External(context.Context, core.Mode, string) (core.Externa
 }
 func TestSessionWorkflowsOverTCP(t *testing.T) {
 	options := daemonFixture(t)
-	if err := core.AtomicWrite(filepath.Join(options.Resources, "wubi86_jidian.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
+	if err := core.AtomicWrite(filepath.Join(options.Directory, "wubi.txt"), []byte("你\twq\n拟\trny\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.AtomicWrite(filepath.Join(options.Resources, "pinyin_simp.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
+	if err := core.AtomicWrite(filepath.Join(options.Directory, "pinyin.txt"), []byte("你\tni\n拟\tni\n")); err != nil {
 		t.Fatal(err)
 	}
 	options.Queries, options.IdleTimeout = serviceQueries{}, time.Minute

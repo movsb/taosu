@@ -165,13 +165,13 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 	roots := map[rune]string{}
 	weights := map[rune]float64{}
 	rootSeen := map[string]bool{}
-	// Only resident Wubi roots determine generated codes.
+	// External Wubi roots are gathered only for this on-demand query.
 
 	var wubiDirectories []dictionaryPath
 	if !pinyin {
 		wubiDirectories = []dictionaryPath{
 			{resourceFiles, "."},
-			{bundledDictionaries, "dictionaries/external"},
+			{bundledDictionaries, "dictionaries/external/bundle"},
 			{resourceFiles, "external"},
 			{userFiles, "external"},
 		}
@@ -187,7 +187,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 		// fs.ReadDir returns entries sorted by name, preserving a stable source order.
 		for _, file := range files {
 			name := file.Name()
-			if file.IsDir() || !strings.HasSuffix(name, ".txt") || (i == 0 && !strings.HasPrefix(name, "wubi")) {
+			if file.IsDir() || !strings.HasSuffix(name, ".txt") || ((i == 0 || directory.name == "dictionaries/external/bundle") && !strings.HasPrefix(name, "wubi")) {
 				continue
 			}
 			source := dictionaryPath{directory.files, path.Join(directory.name, name)}
@@ -204,7 +204,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 					return
 				}
 				chars := []rune(fields[0])
-				if i == 0 && len(chars) == 1 && validCode(spelling) && len(spelling) >= 2 && !strings.HasPrefix(spelling, "z") {
+				if len(chars) == 1 && validCode(spelling) && len(spelling) >= 2 && !strings.HasPrefix(spelling, "z") {
 					key := fields[0] + "\t" + spelling
 					if !rootSeen[key] {
 						rootSeen[key] = true
@@ -239,7 +239,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 	allReadings := map[string][]string{}
 	var weightedDictionaries []dictionaryPath
 	pinyinDirectories := []dictionaryPath{
-		{bundledDictionaries, "dictionaries/cn_dicts"},
+		{bundledDictionaries, "dictionaries/external/bundle"},
 		{resourceFiles, "cn_dicts"},
 		{userFiles, "cn_dicts"},
 	}
@@ -252,7 +252,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 			return queryResponse{}, err
 		}
 		for _, file := range files {
-			if file.IsDir() || !strings.HasSuffix(file.Name(), ".txt") {
+			if file.IsDir() || !strings.HasSuffix(file.Name(), ".txt") || (directory.name == "dictionaries/external/bundle" && strings.HasPrefix(file.Name(), "wubi")) {
 				continue
 			}
 			source := dictionaryPath{directory.files, path.Join(directory.name, file.Name())}

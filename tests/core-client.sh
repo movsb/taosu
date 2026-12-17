@@ -8,7 +8,7 @@ xcrun swiftc -module-cache-path "$PWD/build/module-cache" \
 	tests/CoreClient/main.swift -o build/core-client-tests
 fixture=$(mktemp -d "$PWD/build/.core-client.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/resources"
-printf '你\twq\n好\tvbg\n' > "$fixture/resources/wubi86_jidian.txt"
-printf '你\tni\n好\thao\n' > "$fixture/resources/pinyin_simp.txt"
+mkdir -p "$fixture/resources" "$fixture/user"
+printf '你\twq\n好\tvbg\n' > "$fixture/user/wubi.txt"
+printf '你\tni\n好\thao\n' > "$fixture/user/pinyin.txt"
 build/core-client-tests "$PWD/build/test-core" "$fixture/resources" "$fixture/user" "$PWD/build/test-taosu-query"

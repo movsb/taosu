@@ -7,13 +7,14 @@ dicts=(41448 8105 base ext others tencent)
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 for name in "${dicts[@]}"; do
-  curl --fail --location --retry 2 "$prefix/cn_dicts/$name.dict.yaml" -o "$staging/$name.dict.yaml"
-  awk -f scripts/rime-to-text.awk "$staging/$name.dict.yaml" > "$staging/$name.txt"
+	curl --fail --location --retry 2 "$prefix/cn_dicts/$name.dict.yaml" -o "$staging/$name.dict.yaml"
+	awk -f scripts/rime-to-text.awk "$staging/$name.dict.yaml" > "$staging/$name.txt"
 done
 curl --fail --location --retry 2 "$prefix/LICENSE" -o "$staging/LICENSE"
-mkdir -p cn_dicts
+destination=dicts/external/bundle
+mkdir -p "$destination"
 for name in "${dicts[@]}"; do
-  mv "$staging/$name.dict.yaml" "$staging/$name.txt" cn_dicts/
+	mv "$staging/$name.dict.yaml" "$staging/$name.txt" "$destination/"
 done
-mv "$staging/LICENSE" cn_dicts/LICENSE
-echo '下载完成：cn_dicts/（保留上游原文件及转换后的 .txt）'
+mv "$staging/LICENSE" "$destination/LICENSE"
+echo "下载完成：$destination/（保留上游原文件及转换后的 .txt）"
