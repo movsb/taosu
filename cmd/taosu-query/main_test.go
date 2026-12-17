@@ -141,3 +141,16 @@ func TestEmbeddedQueryWithoutLooseDictionaries(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceDirectory(t *testing.T) {
+	for _, test := range []struct{ executable, platform, want string }{
+		{"/Applications/桃酥.app/Contents/MacOS/TaosuQuery", "darwin", "/Applications/桃酥.app/Contents/Resources"},
+		{"/tmp/TaosuQuery", "darwin", "/tmp"},
+		{"/package/TaosuQuery.exe", "windows", "/package/resources"},
+		{"/tmp/TaosuQuery", "linux", "/tmp"},
+	} {
+		if got := resourceDirectory(filepath.FromSlash(test.executable), test.platform); got != filepath.FromSlash(test.want) {
+			t.Fatalf("%s: %s, want %s", test.platform, got, test.want)
+		}
+	}
+}

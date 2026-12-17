@@ -1,5 +1,5 @@
 // TaosuQuery is a short-lived, platform-independent dictionary query helper.
-// Usage: TaosuQuery RESOURCE_DIRECTORY USER_DIRECTORY CODE
+// Usage: TaosuQuery {wubi|pinyin} [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECTORY] CODE
 // stdout: JSON object with words and character readings; stderr: diagnostic; nonzero exit: failed query.
 package main
 
@@ -7,12 +7,14 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -311,24 +313,56 @@ func main() {
 		}
 		return
 	}
-	args := os.Args[1:]
-	pinyin := len(args) > 0 && args[0] == "pinyin"
-	if pinyin {
-		args = args[1:]
-	}
-	if len(args) != 3 && !(len(args) == 5 && args[3] == "--index-dir") {
-		fmt.Fprintln(os.Stderr, "usage: TaosuQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]")
+	if len(os.Args) < 2 || (os.Args[1] != "wubi" && os.Args[1] != "pinyin") {
+		fmt.Fprintln(os.Stderr, "usage: TaosuQuery {wubi|pinyin} [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECTORY] CODE")
 		fmt.Fprintln(os.Stderr, "       TaosuQuery unicode QUERY")
+		if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
+			return
+		}
 		os.Exit(2)
+	}
+	mode := os.Args[1]
+	options := flag.NewFlagSet(mode, flag.ExitOnError)
+	resources := options.String("resources", "", "资源目录；默认根据查询程序位置定位")
+	data := options.String("data", "", "用户词库目录；默认使用系统用户数据目录")
+	indexDirectory := options.String("index-dir", "", "将查询结果导出到指定索引目录")
+	options.Usage = func() {
+		fmt.Fprintf(options.Output(), "usage: TaosuQuery %s [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECTORY] CODE\n", mode)
+		options.PrintDefaults()
+	}
+	options.Parse(os.Args[2:])
+	if options.NArg() != 1 {
+		options.Usage()
+		os.Exit(2)
+	}
+	if *resources == "" {
+		executable, err := os.Executable()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		*resources = resourceDirectory(executable, runtime.GOOS)
+	}
+	if *data == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		name := "Taosu"
+		if runtime.GOOS == "darwin" {
+			name = "桃酥"
+		}
+		*data = filepath.Join(config, name)
 	}
 	internal := dicts.Files
 	if internal == nil {
-		internal = os.DirFS(filepath.Join(args[0], "dicts"))
+		internal = os.DirFS(filepath.Join(*resources, "dicts"))
 	}
-	words, err := queryByModeFS(args[0], args[1], args[2], pinyin, internal)
+	words, err := queryByModeFS(*resources, *data, options.Arg(0), mode == "pinyin", internal)
 	if err == nil {
-		if len(args) == 5 {
-			err = writeQueryIndices(args[4], words)
+		if *indexDirectory != "" {
+			err = writeQueryIndices(*indexDirectory, words)
 		} else {
 			err = json.NewEncoder(os.Stdout).Encode(words)
 		}
@@ -337,6 +371,17 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func resourceDirectory(executable, platform string) string {
+	directory := filepath.Dir(executable)
+	if platform == "darwin" && filepath.Base(directory) == "MacOS" && filepath.Base(filepath.Dir(directory)) == "Contents" {
+		return filepath.Join(filepath.Dir(directory), "Resources")
+	}
+	if platform == "windows" {
+		return filepath.Join(directory, "resources")
+	}
+	return directory
 }
 
 // Optional TAOSIDX1 export: a 24-byte header, 24-byte

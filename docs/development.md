@@ -137,13 +137,18 @@ Windows 的 `taosu_benchmark.exe INSTALLATION_DIRECTORY USER_DIRECTORY` 测量�
 ## 扩展查询程序
 
 ```text
-TaosuQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTORY]
+TaosuQuery wubi [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECTORY] CODE
+TaosuQuery pinyin [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECTORY] CODE
 TaosuQuery unicode QUERY
 ```
 
-外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描内嵌、资源目录及用户 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
+外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描内嵌、资源目录及用户 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 子命令按拼音查询，支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
 
 核心异步启动查询进程，过滤已收录、已保存和已排除词；原生客户端只收到当前页。选中后由核心合并单字读音，按索引生成组合，确认后保存并触发后台重载。取消、改码或离开会话时终止子进程并丢弃旧结果。
+
+资源目录默认根据可执行文件位置定位：macOS 应用使用 `Contents/Resources`，Windows 使用程序旁的 `resources/`，其他独立程序使用所在目录。用户目录默认使用系统配置目录下的 `桃酥`（macOS）或 `Taosu`（Windows）。测试和调试可用 `--resources`、`--data` 覆盖，无需创建用户目录即可查询。
+
+例如 `TaosuQuery pinyin nihao`、`TaosuQuery wubi wq`。使用 `wubi`、`pinyin`、`unicode` 子命令明确查询类型；选项放在子命令之后、位置参数之前。`--help` 查看用法。
 
 `--index-dir` 保留为可选数据导出接口，格式为 `TAOSIDX1`；当前宿主不加载该索引。查询程序的测试也由 Go 统一运行。
 

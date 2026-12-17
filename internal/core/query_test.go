@@ -32,6 +32,10 @@ func TestRealQueryProcess(t *testing.T) {
 	if err != nil || !contains(words.Words, "你好") {
 		t.Fatal(words, err)
 	}
+	words, err = q.External(context.Background(), Pinyin, "nihao")
+	if err != nil || !contains(words.Words, "你好") {
+		t.Fatal("Pinyin query flag", words, err)
+	}
 	characters, err := q.Unicode(context.Background(), "grinning face")
 	if err != nil {
 		t.Fatal(err)

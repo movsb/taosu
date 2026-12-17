@@ -56,10 +56,11 @@ func (q ProcessQueries) Unicode(ctx context.Context, query string) ([]Candidate,
 }
 func (q ProcessQueries) External(ctx context.Context, mode Mode, code string) (ExternalResult, error) {
 	var result ExternalResult
-	args := []string{q.Resources, q.Directory, code}
+	command := "wubi"
 	if mode == Pinyin {
-		args = append([]string{"pinyin"}, args...)
+		command = "pinyin"
 	}
+	args := []string{command, "--resources", q.Resources, "--data", q.Directory, code}
 	err := q.run(ctx, args, &result)
 	return result, err
 }
