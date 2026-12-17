@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"taosu/dicts"
 	"taosu/internal/core"
 	"taosu/internal/coreservice"
 )
@@ -50,7 +51,7 @@ func run() error {
 		return program.Activate(readyCtx, *directory)
 	}
 	options := coreservice.DaemonOptions{
-		Resources: *resources, Directory: *directory, Executable: executable, Replace: *replace,
+		Dictionaries: dicts.Files, Resources: *resources, Directory: *directory, Executable: executable, Replace: *replace,
 		Queries: core.ProcessQueries{Executable: *query, Resources: *resources, Directory: *directory},
 	}
 	if *printEndpoint {

@@ -2,14 +2,28 @@ package core
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"sort"
 	"strconv"
 	"unicode/utf8"
 )
 
 func loadStandardLevels(path string) (map[rune]uint8, error) {
+	file, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return make(map[rune]uint8), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readStandardLevels(file)
+}
+
+func readStandardLevels(input io.Reader) (map[rune]uint8, error) {
 	levels := make(map[rune]uint8)
-	err := readUserLines(path, func(text, value string) error {
+	err := readUserRows(input, "hanzi.tsv", func(text, value string) error {
 		if text == "hanzi" && value == "standard_level" {
 			return nil
 		}

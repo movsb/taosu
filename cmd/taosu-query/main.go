@@ -5,7 +5,6 @@ package main
 
 import (
 	"bufio"
-	"embed"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -18,12 +17,11 @@ import (
 	"sort"
 	"strings"
 
+	"taosu/dicts"
+	"taosu/dicts/external"
 	"taosu/internal/core"
 	"taosu/internal/unicodesearch"
 )
-
-//go:embed dictionaries
-var bundledDictionaries embed.FS
 
 type dictionaryPath struct {
 	files fs.FS
@@ -134,6 +132,10 @@ func queryDetailed(resources, data, code string) (queryResponse, error) {
 }
 
 func queryByMode(resources, data, code string, pinyin bool) (queryResponse, error) {
+	return queryByModeFS(resources, data, code, pinyin, os.DirFS(filepath.Join(resources, "dicts")))
+}
+
+func queryByModeFS(resources, data, code string, pinyin bool, internal fs.FS) (queryResponse, error) {
 	if pinyin {
 		if strings.Trim(code, "'") == "" || strings.ContainsFunc(code, func(c rune) bool {
 			return c != '\'' && (c < 'a' || c > 'z')
@@ -161,7 +163,7 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 	}
 	matches := []match{}
 	// Only internal single-character codes may determine external Wubi codes.
-	roots, allReadings, err := core.LoadInternalCharacters(resources)
+	roots, allReadings, err := core.LoadInternalCharactersFS(internal)
 	if err != nil {
 		return queryResponse{}, err
 	}
@@ -174,11 +176,14 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 	}
 	var sources []dictionaryPath
 	for _, directory := range []dictionaryPath{
-		{bundledDictionaries, "dictionaries/external/bundle"},
+		{external.Files, "bundle"},
 		{resourceFiles, "dicts/external/bundle"},
 		{resourceFiles, "external"},
 		{userFiles, "external"},
 	} {
+		if directory.files == nil {
+			continue
+		}
 		err := fs.WalkDir(directory.files, directory.name, func(name string, entry fs.DirEntry, err error) error {
 			if os.IsNotExist(err) && name == directory.name {
 				return nil
@@ -316,7 +321,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "       TaosuQuery unicode QUERY")
 		os.Exit(2)
 	}
-	words, err := queryByMode(args[0], args[1], args[2], pinyin)
+	internal := dicts.Files
+	if internal == nil {
+		internal = os.DirFS(filepath.Join(args[0], "dicts"))
+	}
+	words, err := queryByModeFS(args[0], args[1], args[2], pinyin, internal)
 	if err == nil {
 		if len(args) == 5 {
 			err = writeQueryIndices(args[4], words)

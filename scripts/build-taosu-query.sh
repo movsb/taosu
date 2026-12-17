@@ -4,13 +4,9 @@ cd "$(dirname "$0")/.."
 shopt -s nullglob
 
 mkdir -p build
-staging=$(mktemp -d "$PWD/build/.taosu-query.XXXXXX")
-trap 'rm -rf "$staging"' EXIT
-cp cmd/taosu-query/main.go "$staging/"
-mkdir -p "$staging/dictionaries/external/bundle"
-cp cmd/taosu-query/dictionaries/README.md "$staging/dictionaries/"
+tags=()
 dicts=(dicts/external/bundle/*.txt)
 if [ ${#dicts[@]} -gt 0 ]; then
-	cp "${dicts[@]}" "$staging/dictionaries/external/bundle/"
+	tags=(-tags externaldicts)
 fi
-GOCACHE="$PWD/build/go-cache" go build -o "$1" "$staging"
+GOCACHE="$PWD/build/go-cache" go build "${tags[@]}" -o "$1" ./cmd/taosu-query

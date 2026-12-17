@@ -1,0 +1,53 @@
+{
+	"description": "第三方来源清单。完整许可仅缓存于 build/license-cache，构建时生成 ThirdPartyNotices.txt；许可证更新需同步核对摘要。",
+	"licenses": {
+		"apache-2.0": {
+			"url": "https://raw.githubusercontent.com/rime/rime-pinyin-simp/master/LICENSE",
+			"sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+		},
+		"unicode-v3": {
+			"url": "https://www.unicode.org/license.txt",
+			"sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+		},
+		"gpl-3.0": {
+			"url": "https://raw.githubusercontent.com/iDvel/rime-ice/main/LICENSE",
+			"sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+		}
+	},
+	"sources": [
+		{
+			"name": "rime-pinyin-simp",
+			"url": "https://github.com/rime/rime-pinyin-simp",
+			"license": "apache-2.0",
+			"include_if": "dicts/external/bundle/pinyin_simp.txt",
+			"notice": "上游词库源自 Android Open Source Project 的 PinyinIME。修改：提取词条与拼音、去除权重及重复行。"
+		},
+		{
+			"name": "rime-ice",
+			"url": "https://github.com/iDvel/rime-ice",
+			"license": "gpl-3.0",
+			"include_if": [
+				"dicts/external/bundle/41448.txt",
+				"dicts/external/bundle/8105.txt",
+				"dicts/external/bundle/base.txt",
+				"dicts/external/bundle/ext.txt",
+				"dicts/external/bundle/others.txt",
+				"dicts/external/bundle/tencent.txt"
+			],
+			"notice": "雾凇拼音词库。修改：仅保留词条和可选拼音，移除编码、权重及重复行。"
+		},
+		{
+			"name": "rime-wubi86-jidian",
+			"url": "https://github.com/KyleBing/rime-wubi86-jidian",
+			"include_if": "dicts/external/bundle/wubi86_jidian.txt",
+			"notice": "极点五笔词库；未在现有来源资料中确认独立许可。修改：移除五笔编码及权重，仅保留词条，按内部单字全码重新生成编码。"
+		},
+		{
+			"name": "Unicode 18.0 / CLDR 49",
+			"url": "https://www.unicode.org/Public/18.0.0/ucd/",
+			"related_url": "https://github.com/unicode-org/cldr/tree/release-49/common/annotations",
+			"license": "unicode-v3",
+			"notice": "Copyright © 1991-2026 Unicode, Inc. 使用 DerivedName.txt、NameAliases.txt、emoji-test.txt 及 CLDR 英文注释；数据经过筛选和压缩。"
+		}
+	]
+}

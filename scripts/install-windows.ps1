@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $service = '{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}'
 $package = (Resolve-Path $PackageDirectory).Path
-foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'resources/CoreVersion.txt', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) {
+foreach ($required in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'resources/CoreVersion.txt', 'package.json', 'ThirdPartyNotices.txt', 'register-windows.ps1', 'unregister-windows.ps1')) {
 	if (!(Test-Path (Join-Path $package $required) -PathType Leaf)) { throw "缺少完整安装文件：$required" }
 }
 $coreIdentity = (Get-Content -Raw (Join-Path $package 'resources/CoreVersion.txt')).Trim()
@@ -26,8 +26,8 @@ $stateBackup = $stateTemporary + '.bak'
 $registered = $false
 try {
 	New-Item -ItemType Directory $destination | Out-Null
-	foreach ($file in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'package.json', 'register-windows.ps1', 'unregister-windows.ps1')) { Copy-Item (Join-Path $package $file) $destination }
-	foreach ($folder in @('resources', 'licenses')) {
+	foreach ($file in @('Taosu.dll', 'TaosuCore.exe', 'TaosuQuery.exe', 'package.json', 'ThirdPartyNotices.txt', 'register-windows.ps1', 'unregister-windows.ps1')) { Copy-Item (Join-Path $package $file) $destination }
+	foreach ($folder in @('resources')) {
 		if (Test-Path (Join-Path $package $folder) -PathType Container) { Copy-Item -Recurse (Join-Path $package $folder) $destination }
 	}
 	Copy-Item $PSCommandPath (Join-Path $destination 'install-windows.ps1')

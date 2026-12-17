@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -43,7 +44,11 @@ func readUserLines(path string, consume func(string, string) error) error {
 		return err
 	}
 	defer f.Close()
-	s := bufio.NewScanner(f)
+	return readUserRows(f, filepath.Base(path), consume)
+}
+
+func readUserRows(input io.Reader, name string, consume func(string, string) error) error {
+	s := bufio.NewScanner(input)
 	s.Buffer(make([]byte, 4096), 1024*1024)
 	for line := 1; s.Scan(); line++ {
 		text := s.Text()
@@ -55,7 +60,7 @@ func readUserLines(path string, consume func(string, string) error) error {
 			continue
 		}
 		if !utf8.ValidString(text) {
-			return fmt.Errorf("%s 第 %d 行不是 UTF-8", filepath.Base(path), line)
+			return fmt.Errorf("%s 第 %d 行不是 UTF-8", name, line)
 		}
 		fields := strings.SplitN(text, "\t", 2)
 		value := ""
@@ -63,7 +68,7 @@ func readUserLines(path string, consume func(string, string) error) error {
 			value = strings.TrimSpace(fields[1])
 		}
 		if err := consume(strings.TrimSpace(fields[0]), value); err != nil {
-			return fmt.Errorf("%s 第 %d 行：%w", filepath.Base(path), line, err)
+			return fmt.Errorf("%s 第 %d 行：%w", name, line, err)
 		}
 	}
 	return s.Err()

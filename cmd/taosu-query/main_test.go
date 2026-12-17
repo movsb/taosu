@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"taosu/dicts"
 )
 
 func writeFixture(t *testing.T, dir, name, contents string) {
@@ -123,5 +125,19 @@ func TestMissingOptionalDirectories(t *testing.T) {
 	}
 	if _, err := query(filepath.Join(resources, "absent"), t.TempDir(), "a"); err == nil {
 		t.Fatal("missing resources should fail")
+	}
+}
+
+func TestEmbeddedQueryWithoutLooseDictionaries(t *testing.T) {
+	if dicts.Files == nil {
+		t.Skip("fixture build")
+	}
+	resources, data := t.TempDir(), t.TempDir()
+	writeFixture(t, filepath.Join(data, "external"), "words.txt", "中国\tzhong guo\n")
+	for mode, code := range map[bool]string{false: "khlg", true: "zhong'guo"} {
+		got, err := queryByModeFS(resources, data, code, mode, dicts.Files)
+		if err != nil || !reflect.DeepEqual(got.Words, []string{"中国"}) {
+			t.Fatalf("embedded external query: %+v %v", got, err)
+		}
 	}
 }

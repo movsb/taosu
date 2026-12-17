@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -24,6 +25,7 @@ type Snapshot struct {
 // Explicit reloads, input mutations and idle saves run off the key handling path.
 type Runtime struct {
 	Resources, Directory string
+	dictionaryFiles      fs.FS
 	Usage                *UserStore
 	current              atomic.Pointer[Snapshot]
 	lastError            atomic.Pointer[string]
@@ -37,11 +39,17 @@ type Runtime struct {
 }
 
 func NewRuntime(resources, directory string) (*Runtime, error) {
+	return NewRuntimeWithDictionaries(resources, directory, nil)
+}
+
+// NewRuntimeWithDictionaries uses immutable bundled resources when files is non-nil.
+// A nil filesystem preserves disk-backed fixtures and development tooling.
+func NewRuntimeWithDictionaries(resources, directory string, files fs.FS) (*Runtime, error) {
 	usage, err := NewUserStore(directory)
 	if err != nil {
 		return nil, err
 	}
-	r := &Runtime{Resources: resources, Directory: directory, Usage: usage, queue: make(chan struct{}, 1), done: make(chan struct{})}
+	r := &Runtime{Resources: resources, Directory: directory, dictionaryFiles: files, Usage: usage, queue: make(chan struct{}, 1), done: make(chan struct{})}
 	snapshot, err := r.load()
 	if err != nil {
 		return nil, err
@@ -99,13 +107,16 @@ func (r *Runtime) RequestReload() {
 	}
 }
 func (r *Runtime) sourceFiles() ([]string, error) {
-	internal, err := internalDictionaryPaths(r.Resources)
-	if err != nil {
-		return nil, err
+	var internal []string
+	if r.dictionaryFiles == nil {
+		var err error
+		internal, err = internalDictionaryPaths(r.Resources)
+		if err != nil {
+			return nil, err
+		}
+		internal = append(internal, filepath.Join(r.Resources, "dicts", "internal"), filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
 	}
 	files := []string{
-		filepath.Join(r.Resources, "dicts", "internal"),
-		filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"),
 		filepath.Join(r.Directory, "wubi.txt"), filepath.Join(r.Directory, "pinyin.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
 	}
@@ -135,11 +146,24 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	levels, err := loadStandardLevels(filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
-	if err != nil {
-		return nil, err
+	var levels map[rune]uint8
+	var w, p []dictionaryRow
+	if r.dictionaryFiles == nil {
+		levels, err = loadStandardLevels(filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
+		if err == nil {
+			w, p, err = loadInternalRows(r.Resources)
+		}
+	} else {
+		var metadata fs.File
+		metadata, err = r.dictionaryFiles.Open("metadata/hanzi.tsv")
+		if err == nil {
+			levels, err = readStandardLevels(metadata)
+			metadata.Close()
+		}
+		if err == nil {
+			w, p, err = loadInternalRowsFS(r.dictionaryFiles)
+		}
 	}
-	w, p, err := loadInternalRows(r.Resources)
 	if err != nil {
 		return nil, err
 	}

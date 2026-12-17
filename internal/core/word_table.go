@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,7 +14,11 @@ import (
 
 // Word tables store readings and ranks; generated codes live only in the snapshot.
 func loadWordTable(path string, roots map[rune]string) (wubi, pinyin []dictionaryRow, err error) {
-	file, err := os.Open(path)
+	return loadWordTableFS(os.DirFS(filepath.Dir(path)), filepath.Base(path), roots)
+}
+
+func loadWordTableFS(files fs.FS, path string, roots map[rune]string) (wubi, pinyin []dictionaryRow, err error) {
+	file, err := files.Open(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,7 +93,12 @@ func NormalizePinyinReading(text string) (string, bool) {
 // LoadInternalCharacters supplies on-demand queries with internal character data
 // without loading the internal phrase tables or any user/external Wubi roots.
 func LoadInternalCharacters(resources string) (map[rune]string, map[string][]string, error) {
-	paths, err := internalDictionaryPaths(resources)
+	return LoadInternalCharactersFS(os.DirFS(filepath.Join(resources, "dicts")))
+}
+
+// LoadInternalCharactersFS reads only single-character data from the supplied resources.
+func LoadInternalCharactersFS(files fs.FS) (map[rune]string, map[string][]string, error) {
+	paths, err := internalPaths(files)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,7 +108,7 @@ func LoadInternalCharacters(resources string) (map[rune]string, map[string][]str
 			continue
 		}
 		isPinyin := strings.HasPrefix(filepath.Base(path), "pinyin")
-		rows, err := loadOptionalRows(path, isPinyin)
+		rows, err := loadRowsFS(files, path, isPinyin)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -113,7 +123,7 @@ func LoadInternalCharacters(resources string) (map[rune]string, map[string][]str
 		if filepath.Base(path) != "words_1.tsv" {
 			continue
 		}
-		_, rows, err := loadWordTable(path, roots)
+		_, rows, err := loadWordTableFS(files, path, roots)
 		if err != nil {
 			return nil, nil, err
 		}

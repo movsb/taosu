@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -278,17 +280,25 @@ func loadOptionalRows(path string, pinyin bool) ([]dictionaryRow, error) {
 // Internal dictionaries include TXT codes and word-table TSV sources, separate from on-demand bundles.
 // WalkDir supplies a stable path order; missing resources allow empty fixtures.
 func internalDictionaryPaths(resources string) ([]string, error) {
-	directory := filepath.Join(resources, "dicts", "internal")
+	paths, err := internalPaths(os.DirFS(filepath.Join(resources, "dicts")))
+	for i := range paths {
+		paths[i] = filepath.Join(resources, "dicts", filepath.FromSlash(paths[i]))
+	}
+	return paths, err
+}
+
+func internalPaths(files fs.FS) ([]string, error) {
+	const directory = "internal"
 	var paths []string
-	err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
-		if os.IsNotExist(err) && path == directory {
+	err := fs.WalkDir(files, directory, func(name string, entry fs.DirEntry, err error) error {
+		if os.IsNotExist(err) && name == directory {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".txt") || (strings.HasSuffix(entry.Name(), ".tsv") && filepath.Base(filepath.Dir(path)) == "words")) {
-			paths = append(paths, path)
+		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".txt") || (strings.HasSuffix(entry.Name(), ".tsv") && path.Base(path.Dir(name)) == "words")) {
+			paths = append(paths, name)
 		}
 		return nil
 	})
@@ -306,7 +316,11 @@ func appendDictionaryRows(target, rows []dictionaryRow) []dictionaryRow {
 }
 
 func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error) {
-	paths, err := internalDictionaryPaths(resources)
+	return loadInternalRowsFS(os.DirFS(filepath.Join(resources, "dicts")))
+}
+
+func loadInternalRowsFS(files fs.FS) (wubi, pinyin []dictionaryRow, err error) {
+	paths, err := internalPaths(files)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -315,7 +329,7 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 			continue
 		}
 		isPinyin := strings.HasPrefix(filepath.Base(path), "pinyin")
-		rows, err := loadOptionalRows(path, isPinyin)
+		rows, err := loadRowsFS(files, path, isPinyin)
 		if err != nil {
 			return nil, nil, fmt.Errorf("读取内置词库 %s：%w", filepath.Base(path), err)
 		}
@@ -330,7 +344,7 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 		if !strings.HasSuffix(path, ".tsv") {
 			continue
 		}
-		w, p, err := loadWordTable(path, roots)
+		w, p, err := loadWordTableFS(files, path, roots)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -338,4 +352,13 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 		pinyin = appendDictionaryRows(pinyin, p)
 	}
 	return wubi, pinyin, nil
+}
+
+func loadRowsFS(files fs.FS, name string, pinyin bool) ([]dictionaryRow, error) {
+	file, err := files.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return readRows(file, pinyin)
 }

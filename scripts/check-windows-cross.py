@@ -111,8 +111,9 @@ def package_preview(architecture, binaries):
 		stage.mkdir()
 		for name in ("TaosuQuery.exe", "TaosuCore.exe"):
 			shutil.copy2(query_package/name,stage/name)
-		for directory in ("resources","licenses"):
+		for directory in ("resources",):
 			shutil.copytree(query_package/directory,stage/directory)
+		shutil.copy2(query_package/"ThirdPartyNotices.txt",stage/"ThirdPartyNotices.txt")
 		zig=Path(shutil.which("zig")).resolve()
 		env_text=subprocess.check_output([str(zig),"env"],text=True)
 		match=re.search(r'\.lib_dir\s*=\s*"([^"\n]+)"',env_text)
@@ -122,7 +123,9 @@ def package_preview(architecture, binaries):
 		zig_license=next((path for path in (zig.parent/"LICENSE",zig.parent.parent/"LICENSE") if path.is_file()),None)
 		if not zig_license: raise ValueError("missing Zig license")
 		notices["zig-LICENSE.txt"]=zig_license
-		for name,path in notices.items(): shutil.copy2(path,stage/"licenses"/name)
+		with (stage/"ThirdPartyNotices.txt").open("a", encoding="utf-8") as combined:
+			for name,path in notices.items():
+				combined.write("\n\n"+"="*72+"\n\n"+name+"\n\n"+path.read_text(encoding="utf-8"))
 		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe","taosu_core_client_tests.exe","taosu_host_tests.exe"):
 			shutil.copy2(binaries/name,stage/name)
 		for name in ("register-windows.ps1","unregister-windows.ps1","install-windows.ps1","uninstall-windows.ps1","smoke-windows.ps1"):

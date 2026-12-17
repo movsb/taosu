@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ type Endpoint struct {
 
 type DaemonOptions struct {
 	Resources, Directory string
+	Dictionaries         fs.FS
 	Executable           string
 	Replace              bool
 	Queries              core.Queries
@@ -85,7 +87,7 @@ func RunDaemon(ctx context.Context, options DaemonOptions) (runErr error) {
 	if err := os.Remove(endpointPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	shared, err := core.NewRuntime(options.Resources, options.Directory)
+	shared, err := core.NewRuntimeWithDictionaries(options.Resources, options.Directory, options.Dictionaries)
 	if err != nil {
 		return err
 	}

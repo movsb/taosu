@@ -9,6 +9,7 @@ import (
 	"runtime/pprof"
 	"time"
 
+	"taosu/dicts"
 	"taosu/internal/core"
 )
 
@@ -41,7 +42,7 @@ func run() error {
 	}
 	defer os.RemoveAll(directory)
 	started := time.Now()
-	shared, err := core.NewRuntime(*resources, directory)
+	shared, err := core.NewRuntimeWithDictionaries(*resources, directory, dicts.Files)
 	if err != nil {
 		return err
 	}
