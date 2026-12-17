@@ -13,6 +13,8 @@ internal_dicts=(dicts/internal/*.txt)
 if [ ${#internal_dicts[@]} -gt 0 ]; then
 	cp "${internal_dicts[@]}" "$app/Contents/Resources/dicts/internal/"
 fi
+mkdir -p "$app/Contents/Resources/dicts/metadata"
+cp dicts/metadata/hanzi.tsv "$app/Contents/Resources/dicts/metadata/"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
 	"$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
 printf '%s\n' "$PWD" > "$app/Contents/Resources/DevelopmentSourcePath.txt"

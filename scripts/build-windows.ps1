@@ -27,6 +27,8 @@ try {
 	if (Test-Path dicts/internal) {
 		Get-ChildItem dicts/internal -File -Filter '*.txt' | Copy-Item -Destination "$packageDirectory/resources/dicts/internal/"
 	}
+	New-Item -ItemType Directory -Force "$packageDirectory/resources/dicts/metadata" | Out-Null
+	Copy-Item dicts/metadata/hanzi.tsv "$packageDirectory/resources/dicts/metadata/"
 	$env:GOOS = 'windows'
 	$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
 	$env:CGO_ENABLED = '0'

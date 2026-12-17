@@ -15,6 +15,8 @@ internal_dicts=(dicts/internal/*.txt)
 if [ ${#internal_dicts[@]} -gt 0 ]; then
 	cp "${internal_dicts[@]}" "$output/resources/dicts/internal/"
 fi
+mkdir -p "$output/resources/dicts/metadata"
+cp dicts/metadata/hanzi.tsv "$output/resources/dicts/metadata/"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-taosu-query.sh "$output/TaosuQuery.exe"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-H=windowsgui' -o "$output/TaosuCore.exe" ./cmd/taosu-core
 shasum -a 256 "$output/TaosuCore.exe" | cut -d ' ' -f 1 > "$output/resources/CoreVersion.txt"

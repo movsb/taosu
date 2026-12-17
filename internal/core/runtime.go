@@ -88,6 +88,7 @@ func (r *Runtime) Lookup(mode Mode, code string) []Candidate {
 		}
 	}
 	r.Usage.Rank(filtered, mode, code)
+	snapshot.Dictionary.rankStandardLevels(filtered)
 	return filtered
 }
 func (r *Runtime) RequestReload() {
@@ -104,6 +105,7 @@ func (r *Runtime) sourceFiles() ([]string, error) {
 	}
 	files := []string{
 		filepath.Join(r.Resources, "dicts", "internal"),
+		filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"),
 		filepath.Join(r.Directory, "wubi.txt"), filepath.Join(r.Directory, "pinyin.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
 	}
@@ -130,6 +132,10 @@ func (r *Runtime) sourceStamp() (string, error) {
 }
 func (r *Runtime) load() (*Snapshot, error) {
 	stamp, err := r.sourceStamp()
+	if err != nil {
+		return nil, err
+	}
+	levels, err := loadStandardLevels(filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +172,7 @@ func (r *Runtime) load() (*Snapshot, error) {
 		user.Issues = append(user.Issues, "无法读取设置，使用默认设置："+err.Error())
 	}
 	dictionary, report := mergeDictionaryRows(w, p, user, enabled)
+	dictionary.standardLevels = levels
 	if after, err := r.sourceStamp(); err != nil || after != stamp {
 		return nil, fmt.Errorf("加载时词库发生变化，请再次手动重新加载词库")
 	}

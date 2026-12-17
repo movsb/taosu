@@ -27,6 +27,7 @@ type Dictionary struct {
 	readings          map[rune][]string
 	merged            bool
 	completionWeights map[string]float64
+	standardLevels    map[rune]uint8
 }
 
 func normalizedCode(text string, pinyin bool) (string, string) {
