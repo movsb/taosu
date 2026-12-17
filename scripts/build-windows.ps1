@@ -65,6 +65,7 @@ try {
 		$machine = if ($Architecture -eq 'ARM64') { 0xaa64 } else { 0x8664 }
 		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw "$binary 的 PE 架构与目标不匹配。" }
 	}
+	if (Test-Path dicts/external/bundle) { Get-ChildItem dicts/external/bundle -Filter '*.md' | Copy-Item -Destination "$packageDirectory/licenses/" }
 	if (Test-Path dicts/external/bundle/LICENSE) { Copy-Item dicts/external/bundle/LICENSE "$packageDirectory/licenses/rime-ice-LICENSE" }
 	Remove-Item "$packageDirectory/resources/wubi86_jidian.txt", "$packageDirectory/resources/pinyin_simp.txt" -ErrorAction SilentlyContinue
 	Copy-Item licenses/* "$packageDirectory/licenses/"

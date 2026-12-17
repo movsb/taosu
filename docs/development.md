@@ -82,7 +82,7 @@ TaosuQuery [pinyin] RESOURCE_DIRECTORY USER_DIRECTORY CODE [--index-dir DIRECTOR
 TaosuQuery unicode QUERY
 ```
 
-程序流式读取内嵌与用户扩展词库，默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
+外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。程序按需读取内部单字全码与读音，流式扫描内嵌、资源目录及用户 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
 
 核心异步启动查询进程，过滤已收录、已保存和已排除词；原生客户端只收到当前页。选中后由核心合并单字读音，按索引生成组合，确认后保存并触发后台重载。取消、改码或离开会话时终止子进程并丢弃旧结果。
 

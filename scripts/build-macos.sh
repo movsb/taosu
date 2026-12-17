@@ -19,6 +19,11 @@ ditto licenses "$app/Contents/Resources/licenses"
 if [ -f dicts/external/bundle/LICENSE ]; then
 	cp dicts/external/bundle/LICENSE "$app/Contents/Resources/licenses/rime-ice-LICENSE.txt"
 fi
+source_notes=(dicts/external/bundle/*.md)
+if [ ${#source_notes[@]} -gt 0 ]; then
+	cp "${source_notes[@]}" "$app/Contents/Resources/licenses/"
+fi
+
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
 	-target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
 	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \

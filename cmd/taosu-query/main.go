@@ -13,11 +13,9 @@ import (
 	"io/fs"
 	"math"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"taosu/internal/core"
@@ -162,176 +160,96 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 		exact bool
 	}
 	matches := []match{}
-	roots := map[rune]string{}
-	weights := map[rune]float64{}
-	rootSeen := map[string]bool{}
-	// External Wubi roots are gathered only for this on-demand query.
-
-	var wubiDirectories []dictionaryPath
-	if !pinyin {
-		wubiDirectories = []dictionaryPath{
-			{resourceFiles, "."},
-			{bundledDictionaries, "dictionaries/external/bundle"},
-			{resourceFiles, "external"},
-			{userFiles, "external"},
-		}
+	// Only internal single-character codes may determine external Wubi codes.
+	roots, allReadings, err := core.LoadInternalCharacters(resources)
+	if err != nil {
+		return queryResponse{}, err
 	}
-	for i, directory := range wubiDirectories {
-		files, err := fs.ReadDir(directory.files, directory.name)
-		if os.IsNotExist(err) && i > 0 {
-			continue
-		}
-		if err != nil {
-			return queryResponse{}, err
-		}
-		// fs.ReadDir returns entries sorted by name, preserving a stable source order.
-		for _, file := range files {
-			name := file.Name()
-			if file.IsDir() || !strings.HasSuffix(name, ".txt") || ((i == 0 || directory.name == "dictionaries/external/bundle") && !strings.HasPrefix(name, "wubi")) {
-				continue
-			}
-			source := dictionaryPath{directory.files, path.Join(directory.name, name)}
-			err := source.scan(func(line string) {
-				if strings.HasPrefix(line, "#") || strings.HasPrefix(line, " ") {
-					return
-				}
-				fields := strings.Split(line, "\t")
-				if len(fields) < 2 || fields[0] == "" || excluded[fields[0]] {
-					return
-				}
-				spelling := strings.ToLower(fields[1])
-				if excluded[fields[0]+"\t"+spelling] {
-					return
-				}
-				chars := []rune(fields[0])
-				if len(chars) == 1 && validCode(spelling) && len(spelling) >= 2 && !strings.HasPrefix(spelling, "z") {
-					key := fields[0] + "\t" + spelling
-					if !rootSeen[key] {
-						rootSeen[key] = true
-						weight := 0.0
-						if len(fields) > 2 {
-							weight, _ = strconv.ParseFloat(strings.ReplaceAll(fields[2], "%", ""), 64)
-						}
-						if math.IsNaN(weight) || math.IsInf(weight, 0) {
-							weight = 0
-						}
-						c := chars[0]
-						if len(spelling) > len(roots[c]) || len(spelling) == len(roots[c]) && weight > weights[c] {
-							roots[c] = spelling
-							weights[c] = weight
-						}
-					}
-				}
-				if validCode(spelling) && strings.HasPrefix(spelling, code) {
-					matches = append(matches, match{fields[0], spelling == code})
-				}
-			})
-			if err != nil {
-				return queryResponse{}, err
-			}
-		}
+	if _, err := os.Stat(resources); err != nil {
+		return queryResponse{}, err
 	}
-	// Stream the large pinyin dictionaries; retain only matching words and single-character readings.
 	separator := ""
 	if pinyin && strings.Contains(code, "'") {
 		separator = "'"
 	}
-	allReadings := map[string][]string{}
-	var weightedDictionaries []dictionaryPath
-	pinyinDirectories := []dictionaryPath{
+	var sources []dictionaryPath
+	for _, directory := range []dictionaryPath{
 		{bundledDictionaries, "dictionaries/external/bundle"},
-		{resourceFiles, "cn_dicts"},
-		{userFiles, "cn_dicts"},
-	}
-	for _, directory := range pinyinDirectories {
-		files, err := fs.ReadDir(directory.files, directory.name)
-		if os.IsNotExist(err) {
-			continue
-		}
+		{resourceFiles, "dicts/external/bundle"},
+		{resourceFiles, "external"},
+		{userFiles, "external"},
+	} {
+		err := fs.WalkDir(directory.files, directory.name, func(name string, entry fs.DirEntry, err error) error {
+			if os.IsNotExist(err) && name == directory.name {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() && strings.HasSuffix(name, ".txt") {
+				sources = append(sources, dictionaryPath{directory.files, name})
+			}
+			return nil
+		})
 		if err != nil {
 			return queryResponse{}, err
 		}
-		for _, file := range files {
-			if file.IsDir() || !strings.HasSuffix(file.Name(), ".txt") || (directory.name == "dictionaries/external/bundle" && strings.HasPrefix(file.Name(), "wubi")) {
-				continue
+	}
+	var unannotated []dictionaryPath
+	for _, source := range sources {
+		hasUnannotated := false
+		err := source.scan(func(line string) {
+			word, reading, ok := externalRow(line)
+			if !ok || excluded[word] {
+				return
 			}
-			source := dictionaryPath{directory.files, path.Join(directory.name, file.Name())}
-			hasUnannotated := false
-			err := source.scan(func(line string) {
-				if strings.HasPrefix(line, "#") {
-					return
+			if reading == "" {
+				hasUnannotated = true
+				return
+			}
+			for _, variant := range strings.Split(reading, "、") {
+				normal, ok := core.NormalizePinyinReading(variant)
+				if !ok {
+					continue
 				}
-				fields := strings.Split(line, "\t")
-				if len(fields) < 2 || fields[0] == "" || excluded[fields[0]] {
-					return
-				}
-				if len(fields) == 2 {
-					if _, err := strconv.ParseFloat(fields[1], 64); err == nil {
-						hasUnannotated = true
-						return
-					}
-				}
-				syllables := strings.Fields(strings.ReplaceAll(fields[1], "'", " "))
-				if len(syllables) != len([]rune(fields[0])) {
-					return
-				}
-				for _, syllable := range syllables {
-					for _, c := range syllable {
-						if c < 'a' || c > 'z' {
-							return
+				syllables := strings.Fields(normal)
+				chars := []rune(word)
+				if len(syllables) == len(chars) {
+					for i, char := range chars {
+						key := string(char)
+						if !slices.Contains(allReadings[key], syllables[i]) {
+							allReadings[key] = append(allReadings[key], syllables[i])
 						}
 					}
 				}
-				if len(syllables) == 1 {
-					values := allReadings[fields[0]]
-					found := false
-					for _, value := range values {
-						if value == syllables[0] {
-							found = true
-							break
-						}
-					}
-					if !found {
-						allReadings[fields[0]] = append(values, syllables[0])
-					}
-				}
-				var spelling string
+				spelling := phraseCode(word, roots)
 				if pinyin {
 					spelling = strings.Join(syllables, separator)
-				} else {
-					spelling = phraseCode(fields[0], roots)
 				}
-				if strings.HasPrefix(spelling, code) && (pinyin || !excluded[fields[0]+"\t"+spelling]) {
-					matches = append(matches, match{fields[0], spelling == code})
+				if spelling != "" && strings.HasPrefix(spelling, code) && (pinyin || !excluded[word+"\t"+spelling]) {
+					matches = append(matches, match{word, spelling == code})
 				}
-			})
-			if err != nil {
-				return queryResponse{}, err
 			}
-			if hasUnannotated {
-				weightedDictionaries = append(weightedDictionaries, source)
-			}
+		})
+		if err != nil {
+			return queryResponse{}, err
+		}
+		if hasUnannotated {
+			unannotated = append(unannotated, source)
 		}
 	}
-
-	// Weight-only rows need the readings gathered from all dictionary files above.
-	for _, source := range weightedDictionaries {
+	// Word-only sources can still use internal roots and known character readings.
+	for _, source := range unannotated {
 		err := source.scan(func(line string) {
-			if strings.HasPrefix(line, "#") {
-				return
-			}
-			word, weight, ok := strings.Cut(line, "\t")
-			if !ok || word == "" || excluded[word] {
-				return
-			}
-			if _, err := strconv.ParseFloat(weight, 64); err != nil {
+			word, reading, ok := externalRow(line)
+			if !ok || reading != "" || excluded[word] {
 				return
 			}
 			if pinyin {
 				if matched, exact := matchReadings(word, code, separator, allReadings); matched {
 					matches = append(matches, match{word, exact})
 				}
-			} else if spelling := phraseCode(word, roots); strings.HasPrefix(spelling, code) && !excluded[word+"\t"+spelling] {
+			} else if spelling := phraseCode(word, roots); spelling != "" && strings.HasPrefix(spelling, code) && !excluded[word+"\t"+spelling] {
 				matches = append(matches, match{word, spelling == code})
 			}
 		})
@@ -359,6 +277,21 @@ func queryByMode(resources, data, code string, pinyin bool) (queryResponse, erro
 		}
 	}
 	return queryResponse{words, readings}, nil
+}
+
+// External dictionaries contain only a word and an optional Pinyin reading.
+func externalRow(line string) (word, reading string, ok bool) {
+	if line == "" || strings.HasPrefix(line, "#") {
+		return "", "", false
+	}
+	fields := strings.Split(line, "\t")
+	if len(fields) > 2 || strings.TrimSpace(fields[0]) != fields[0] || fields[0] == "" {
+		return "", "", false
+	}
+	if len(fields) == 2 {
+		reading = fields[1]
+	}
+	return fields[0], reading, true
 }
 
 func main() {

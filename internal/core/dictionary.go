@@ -325,15 +325,7 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 			wubi = appendDictionaryRows(wubi, rows)
 		}
 	}
-	roots := make(map[rune]string)
-	for _, row := range wubi {
-		if utf8.RuneCountInString(row.text) == 1 && len(row.code) >= 2 && row.code[0] != 'z' {
-			c, _ := utf8.DecodeRuneInString(row.text)
-			if len(row.code) > len(roots[c]) {
-				roots[c] = row.code
-			}
-		}
-	}
+	roots := internalCharacterRoots(wubi)
 	for _, path := range paths {
 		if !strings.HasSuffix(path, ".tsv") {
 			continue

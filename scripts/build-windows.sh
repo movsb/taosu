@@ -19,4 +19,9 @@ GOOS=windows GOARCH="$arch" CGO_ENABLED=0 GOCACHE="$PWD/build/go-cache" go build
 shasum -a 256 "$output/TaosuCore.exe" | cut -d ' ' -f 1 > "$output/resources/CoreVersion.txt"
 cp licenses/* "$output/licenses/"
 if [ -f dicts/external/bundle/LICENSE ]; then cp dicts/external/bundle/LICENSE "$output/licenses/rime-ice-LICENSE"; fi
+source_notes=(dicts/external/bundle/*.md)
+if [ ${#source_notes[@]} -gt 0 ]; then
+	cp "${source_notes[@]}" "$output/licenses/"
+fi
+
 printf '已生成 Windows %s 共享核心与查询程序：%s\n' "$arch" "$output"

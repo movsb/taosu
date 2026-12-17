@@ -12,7 +12,6 @@ for dict in "${DICTS[@]}"; do
 	target="dicts/external/bundle/${dict%.dict.yaml}.txt"
 	trap 'rm -f "$target.download" "$target.tmp"' EXIT
 	curl --fail --location --retry 2 "$PREFIX/$dict" -o "$target.download"
-	awk -f scripts/rime-to-text.awk "$target.download" > "$target.tmp"
-	mv "$target.tmp" "$target"
+	python3 scripts/normalize-external-dict.py "$target.download" "$target" --kind wubi --rime
 	rm "$target.download"
 done

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -41,7 +42,7 @@ func loadWordTable(path string, roots map[rune]string) (wubi, pinyin []dictionar
 		}
 		weight := 1 / float64(rank)
 		for _, reading := range strings.Split(fields[1], "、") {
-			normal, ok := wordTableReading(reading)
+			normal, ok := NormalizePinyinReading(reading)
 			if !ok {
 				return nil, nil, fmt.Errorf("%s:%d：拼音无效：%s", path, line, reading)
 			}
@@ -59,7 +60,8 @@ func loadWordTable(path string, roots map[rune]string) (wubi, pinyin []dictionar
 	return wubi, pinyin, nil
 }
 
-func wordTableReading(text string) (string, bool) {
+// NormalizePinyinReading converts dictionary readings to lowercase, toneless syllables.
+func NormalizePinyinReading(text string) (string, bool) {
 	var result strings.Builder
 	for _, c := range strings.ToLower(text) {
 		switch {
@@ -81,4 +83,60 @@ func wordTableReading(text string) (string, bool) {
 		result.WriteRune(c)
 	}
 	return normalizeReading(result.String())
+}
+
+// LoadInternalCharacters supplies on-demand queries with internal character data
+// without loading the internal phrase tables or any user/external Wubi roots.
+func LoadInternalCharacters(resources string) (map[rune]string, map[string][]string, error) {
+	paths, err := internalDictionaryPaths(resources)
+	if err != nil {
+		return nil, nil, err
+	}
+	var wubi, pinyin []dictionaryRow
+	for _, path := range paths {
+		if !strings.HasSuffix(path, ".txt") {
+			continue
+		}
+		isPinyin := strings.HasPrefix(filepath.Base(path), "pinyin")
+		rows, err := loadOptionalRows(path, isPinyin)
+		if err != nil {
+			return nil, nil, err
+		}
+		if isPinyin {
+			pinyin = append(pinyin, rows...)
+		} else {
+			wubi = append(wubi, rows...)
+		}
+	}
+	roots := internalCharacterRoots(wubi)
+	for _, path := range paths {
+		if filepath.Base(path) != "words_1.tsv" {
+			continue
+		}
+		_, rows, err := loadWordTable(path, roots)
+		if err != nil {
+			return nil, nil, err
+		}
+		pinyin = append(pinyin, rows...)
+	}
+	readings := make(map[string][]string)
+	for _, row := range pinyin {
+		if utf8.RuneCountInString(row.text) == 1 && !contains(readings[row.text], row.code) {
+			readings[row.text] = append(readings[row.text], row.code)
+		}
+	}
+	return roots, readings, nil
+}
+
+func internalCharacterRoots(rows []dictionaryRow) map[rune]string {
+	roots := make(map[rune]string)
+	for _, row := range rows {
+		if utf8.RuneCountInString(row.text) == 1 && len(row.code) >= 2 && row.code[0] != 'z' {
+			c, _ := utf8.DecodeRuneInString(row.text)
+			if len(row.code) > len(roots[c]) {
+				roots[c] = row.code
+			}
+		}
+	}
+	return roots
 }

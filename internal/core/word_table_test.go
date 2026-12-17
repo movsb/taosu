@@ -63,11 +63,11 @@ func TestWordTableRuntimeRankingAndReload(t *testing.T) {
 
 func TestWordTableReadings(t *testing.T) {
 	for input, want := range map[string]string{"lǜ sè": "lv se", "nǚ'ér": "nv er", "Q1 O4 K": "q o k"} {
-		if got, ok := wordTableReading(input); !ok || got != want {
+		if got, ok := NormalizePinyinReading(input); !ok || got != want {
 			t.Fatalf("%q: %q %v", input, got, ok)
 		}
 	}
-	if _, ok := wordTableReading("未知"); ok {
+	if _, ok := NormalizePinyinReading("未知"); ok {
 		t.Fatal("invalid reading accepted")
 	}
 }
