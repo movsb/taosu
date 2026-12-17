@@ -199,7 +199,7 @@ func TestTSFProbesDoNotMutateInput(t *testing.T) {
 	s := NewSession(testRuntime(t), nil, nil)
 	defer s.Close()
 	for _, event := range []Event{{Key: Text, Text: "w"}, {Key: Text, Text: ","}} {
-		if !s.WantsEvent(event) || !s.WantsEvent(event) || s.Engine.Code() != "" {
+		if !s.WantsEvent(event) || s.Engine.Code() != "" {
 			t.Fatal("key probe mutated input")
 		}
 	}

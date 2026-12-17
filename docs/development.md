@@ -2,17 +2,70 @@
 
 [返回 README](../README.md)
 
+本文面向开发者；安装后的输入操作和个人词库管理见[使用说明](../README.md)。
+
+[构建与运行](#构建与运行) · [词库下载与维护](#词库下载与维护) · [架构](#架构) · [测试与更新](#测试与更新) · [分发与来源声明](#分发与来源声明)
+
 ## 构建与运行
 
-需要 Go 1.22 或更新版本。macOS 还需要 macOS 13、Xcode Command Line Tools 和 Python 3（用于测试）。
+macOS 构建需要 macOS 13 或更新版本、Go 1.22 或更新版本、Xcode Command Line Tools 和 Python 3。安装工具：
+
+```bash
+xcode-select --install
+```
+
+在项目目录选择需要的操作：
+
+```bash
+# 仅测试、构建
+./scripts/build-macos.sh
+
+# 首次构建并安装
+./scripts/install-macos.sh
+
+# 更新已安装的输入法
+./scripts/reload-macos.sh
+```
+
+产物为 `build/桃酥.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装位置为 `~/Library/Input Methods/桃酥.app`。添加输入源见 [README](../README.md#安装)。更新脚本先验证新包，再替换并重启，失败时尝试回退；不提供输入法菜单构建入口。
+
+Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包名为 `taosu-windows-x64-preview.zip` 或 `taosu-windows-arm64-preview.zip`。Go 共享核心负责业务逻辑，原生宿主只负责平台集成；运行时无需安装 Go、Python、Visual Studio 或 CMake。
+
+## 词库下载与维护
+
+### 内部词库
+
+| 位置 | 内容 |
+| --- | --- |
+| `dicts/internal/characters/` | 86 五笔单字编码、简码及补充字 |
+| `dicts/internal/words/words_N.tsv` | 《现代汉语常用词表（草案）》按字数拆分的词目、拼音和频序 |
+| `dicts/metadata/hanzi.tsv` | 单字规范等级：1=一级，2=二级，3=三级，9=规范表外 |
+
+内部词表仅保留 1—4 字词目，格式与来源见[词表说明](../dicts/internal/words/README.md)。加载时转换带调拼音，生成汉字词语的五笔码；默认按 `frequency_rank` 的倒数作为权重，个人词频优先。它不受用户设置 `mergePinyinIntoWubi` 控制。
+
+内嵌词库修改后必须重新构建部署。用户目录中的文本词库仍可以手动重新加载。
+
+### 外部词库
+
+以下下载均可选，不影响内部词库使用。在项目目录执行：
 
 ```bash
 ./scripts/get-dicts.sh
 ./scripts/get-pinyin-dict.sh
-./scripts/build-macos.sh
+./scripts/get-ice-dicts.sh
 ```
 
-产物为 `build/桃酥.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装及输入源注册步骤见 [README](../README.md#安装)。Windows 构建见 [Windows 说明](../windows/README.md)。运行时无需安装 Go 或 Python。
+| 脚本 | 来源 |
+| --- | --- |
+| `get-dicts.sh` | [极点五笔 86](https://github.com/KyleBing/rime-wubi86-jidian)，包括原主词库及扩展 |
+| `get-pinyin-dict.sh` | [Rime 袖珍简化字拼音](https://github.com/rime/rime-pinyin-simp) |
+| `get-ice-dicts.sh` | [雾凇拼音](https://github.com/iDvel/rime-ice/tree/main/cn_dicts)的 `41448`、`8105`、`base`、`ext`、`others`、`tencent` |
+
+生成结果统一放在 `dicts/external/bundle/`，不提交到 Git。`normalize-external-dict.py` 将数据规范化为 `词条<Tab>拼音`，拼音可空，去除原五笔码、权重和重复行；上游说明存为同名 `.md`，不保留原始 `.dict.yaml`。查询程序根据内部单字全码重新生成五笔码，缺少内部编码的词只提供可用的拼音查询。
+
+下载或更新后需重新构建部署，例如运行 `./scripts/reload-macos.sh`。这些词库仅供按 `*` 查询，不加入普通候选。用户自备外部词库无需重新打包，放入用户目录的 `external/` 即可。
+
+外部词库 embed 定义统一位于 `dicts/external/`，仅查询程序引用该 Go 包。构建脚本检测到 `dicts/external/bundle/*.txt` 时启用 `externaldicts` 标签，直接构建 `./cmd/taosu-query`，不再复制源码或暂存词库。未下载词库时使用空文件系统，不需要占位目录；Core 构建不启用此标签，也不引用外部词库包。
 
 ## 架构
 
@@ -35,6 +88,10 @@
 
 原始词库支持 UTF-8、Tab 分列和可选权重。五笔源编码可大写，权重可带百分号；用户手工拼音统一为小写音节。排除规则在拼音加载与自动补词前应用。不监听或定时扫描文件变化；手动编辑词库、词频或设置后，点击菜单“重新加载词库”构建并发布快照；输入法内部收词、排除词条会立即请求更新；失败保留旧快照，较旧的构建结果不能覆盖新修改。
 
+五笔组词使用单字最长正常编码：两字各取前两码；三字取前两字首码、第三字前两码；四字及以上取第一、第二、第三及最后一字首码。用户词条缺少所需字根、含非汉字或五笔已经收录时不新增编码。
+
+`frequencies.txt` 按 `词语<Tab>使用次数` 存储，跳过无效记录，同词重复时取最大正整数次数。保存时重新读取排除规则并清理被排除词的记录；排除文件读取失败则取消该次保存，保留原文件。
+
 排序规则：
 
 - 精确候选始终在补全之前，同词去重。
@@ -46,6 +103,8 @@
 `manual.txt`、`excluded.txt`、`frequencies.txt` 和 `settings.json` 的格式与备份范围见 [个人词库](../README.md#个人词库)。写入使用原子替换；文件锁与重读合并保留其他进程的词频增量。后台 I/O 使用独立锁，输入计数不等待磁盘读写。报告位于 `tmp/`，运行时仅保留各类前 30 个例子。
 
 ## 测试与更新
+
+测试按所属模块维护：Go 测试与包源码同目录，Swift 测试位于 `macos/tests/`，Windows C++ 测试及其跨进程驱动位于 `windows/tests/`，脚本测试位于 `scripts/tests/`。统一通过 `./scripts/test.sh` 运行。
 
 ```bash
 ./scripts/test.sh
@@ -88,4 +147,10 @@ TaosuQuery unicode QUERY
 
 `--index-dir` 保留为可选数据导出接口，格式为 `TAOSIDX1`；当前宿主不加载该索引。查询程序的测试也由 Go 统一运行。
 
-外部词库 embed 定义统一位于 `dicts/external/`，仅查询程序引用该 Go 包。构建脚本检测到 `dicts/external/bundle/*.txt` 时启用 `externaldicts` 标签，直接构建 `./cmd/taosu-query`，不再复制源码或暂存词库。未下载词库时使用空文件系统，不需要占位目录；Core 构建不启用此标签，也不引用外部词库包。
+## 分发与来源声明
+
+macOS 面向其他用户分发时，需要另行处理 Developer ID 签名和公证；本地临时签名用于开发安装。Windows 测试包的兼容性状态及尚未验收的内容见 [Windows 说明](../windows/README.md)与[验证清单](../windows/VERIFICATION.md)。
+
+源码中只维护[精简来源清单](../licenses/sources.json)，记录第三方来源、许可地址和摘要。完整许可缓存于忽略提交的 `build/license-cache/`。首次构建若无缓存需要联网获取；后续可复用缓存，摘要不符时停止生成并要求核对来源。
+
+构建脚本使用 `scripts/build-third-party-notices.py` 合并来源、完整许可及下载词库的署名说明，生成单个 `ThirdPartyNotices.txt`：macOS 位于应用的 `Contents/Resources/`，Windows 位于包根目录。安装目录不再附带独立的 `licenses/` 文件夹。修改下载或分发内容时需同步核对清单与声明。

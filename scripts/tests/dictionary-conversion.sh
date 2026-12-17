@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 printf '# copyright\r\n---\r\nname: fixture\r\n...\r\n甲\tjiǎ\t100\tstem\r\n# comment\r\n乙\t100\r\n甲\tjiǎ\t2\r\n女\tnǚ\t1' > "$temporary/source"
