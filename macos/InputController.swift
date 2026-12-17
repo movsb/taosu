@@ -288,6 +288,9 @@ class TaosuInputController: IMKInputController {
     }
 
     private func refreshCandidatePanel(_ client: IMKTextInput) {
+		// Candidate results supersede any temporary hint and its dismissal timer.
+		hintDismissal?.cancel()
+		hintDismissal = nil
         guard !code.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
         let visible = engine.visibleCandidates
         guard !visible.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
@@ -375,7 +378,21 @@ class TaosuInputController: IMKInputController {
 
 	private func deleteCandidate(_ word: String, wubiCode: String?) {
 		guard let currentClient: IMKTextInput = client(), !code.isEmpty else { return }
-		apply(engine.exclude(word, code: wubiCode), to: currentClient)
+		let effects = engine.exclude(word, code: wubiCode)
+		// A successful exclusion's notice must not replace the remaining candidates.
+		hintDismissal?.cancel()
+		hintDismissal = nil
+		for effect in effects {
+			switch effect {
+			case .refresh:
+				refreshCandidatePanel(currentClient)
+			case .hint("已删除"):
+				break
+			default:
+				apply([effect], to: currentClient)
+			}
+		}
+		updatePolling(currentClient)
 	}
 
     private func dismissQuoteHint() {
@@ -393,9 +410,8 @@ class TaosuInputController: IMKInputController {
         ]), client: client)
         let dismissal = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.panel?.orderOut(nil)
-            self.hintDismissal = nil
-            if self.engine.editingManualPhrase { self.refresh(client) }
+			self.hintDismissal = nil
+			self.refreshCandidatePanel(client)
         }
         hintDismissal = dismissal
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: dismissal)
