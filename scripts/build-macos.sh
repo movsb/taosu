@@ -9,10 +9,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 mkdir -p "$app/Contents/Resources/dicts/internal"
-internal_dicts=(dicts/internal/*.txt)
-if [ ${#internal_dicts[@]} -gt 0 ]; then
-	cp "${internal_dicts[@]}" "$app/Contents/Resources/dicts/internal/"
-fi
+cp -R dicts/internal/. "$app/Contents/Resources/dicts/internal/"
 mkdir -p "$app/Contents/Resources/dicts/metadata"
 cp dicts/metadata/hanzi.tsv "$app/Contents/Resources/dicts/metadata/"
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \

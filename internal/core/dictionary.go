@@ -275,22 +275,25 @@ func loadOptionalRows(path string, pinyin bool) ([]dictionaryRow, error) {
 	return readRows(f, pinyin)
 }
 
-// Internal dictionaries are plain TXT resources, separate from on-demand bundles.
-// ReadDir supplies a stable filename order; missing resources allow empty fixtures.
+// Internal dictionaries include TXT codes and word-table TSV sources, separate from on-demand bundles.
+// WalkDir supplies a stable path order; missing resources allow empty fixtures.
 func internalDictionaryPaths(resources string) ([]string, error) {
 	directory := filepath.Join(resources, "dicts", "internal")
-	entries, err := os.ReadDir(directory)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	var paths []string
+	err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
+		if os.IsNotExist(err) && path == directory {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".txt") || (strings.HasSuffix(entry.Name(), ".tsv") && filepath.Base(filepath.Dir(path)) == "words")) {
+			paths = append(paths, path)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var paths []string
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".txt") {
-			paths = append(paths, filepath.Join(directory, entry.Name()))
-		}
 	}
 	return paths, nil
 }
@@ -308,6 +311,9 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 		return nil, nil, err
 	}
 	for _, path := range paths {
+		if strings.HasSuffix(path, ".tsv") {
+			continue
+		}
 		isPinyin := strings.HasPrefix(filepath.Base(path), "pinyin")
 		rows, err := loadOptionalRows(path, isPinyin)
 		if err != nil {
@@ -318,6 +324,26 @@ func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error
 		} else {
 			wubi = appendDictionaryRows(wubi, rows)
 		}
+	}
+	roots := make(map[rune]string)
+	for _, row := range wubi {
+		if utf8.RuneCountInString(row.text) == 1 && len(row.code) >= 2 && row.code[0] != 'z' {
+			c, _ := utf8.DecodeRuneInString(row.text)
+			if len(row.code) > len(roots[c]) {
+				roots[c] = row.code
+			}
+		}
+	}
+	for _, path := range paths {
+		if !strings.HasSuffix(path, ".tsv") {
+			continue
+		}
+		w, p, err := loadWordTable(path, roots)
+		if err != nil {
+			return nil, nil, err
+		}
+		wubi = appendDictionaryRows(wubi, w)
+		pinyin = appendDictionaryRows(pinyin, p)
 	}
 	return wubi, pinyin, nil
 }

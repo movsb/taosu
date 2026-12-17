@@ -11,10 +11,7 @@ esac
 output="$PWD/build/windows-$arch"
 rm -rf "$output"
 mkdir -p "$output/licenses" "$output/resources/dicts/internal"
-internal_dicts=(dicts/internal/*.txt)
-if [ ${#internal_dicts[@]} -gt 0 ]; then
-	cp "${internal_dicts[@]}" "$output/resources/dicts/internal/"
-fi
+cp -R dicts/internal/. "$output/resources/dicts/internal/"
 mkdir -p "$output/resources/dicts/metadata"
 cp dicts/metadata/hanzi.tsv "$output/resources/dicts/metadata/"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-taosu-query.sh "$output/TaosuQuery.exe"

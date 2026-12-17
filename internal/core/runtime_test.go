@@ -205,7 +205,7 @@ func TestRuntimeDoesNotLoadExternalDictionaries(t *testing.T) {
 
 func TestRuntimeLoadsInternalDictionariesAndUserRows(t *testing.T) {
 	resources, directory := t.TempDir(), t.TempDir()
-	internal := filepath.Join(resources, "dicts", "internal")
+	internal := filepath.Join(resources, "dicts", "internal", "characters")
 	writeFixture(t, filepath.Join(internal, "wubi_a.txt"), "# first source\n式\taa\n你\twqiy\n")
 	writeFixture(t, filepath.Join(internal, "wubi_b.txt"), "戒\taa\n好\tvbg\n")
 	writeFixture(t, filepath.Join(internal, "pinyin.txt"), "你\tni\n好\thao\n")
@@ -213,6 +213,7 @@ func TestRuntimeLoadsInternalDictionariesAndUserRows(t *testing.T) {
 	writeFixture(t, filepath.Join(directory, "wubi.txt"), "式\taa\n你\twq\n")
 	writeFixture(t, filepath.Join(directory, "manual.txt"), "你好\tni hao\n")
 	writeFixture(t, filepath.Join(resources, "dicts", "external", "bundle", "wubi.txt"), "外部\tzz\n")
+	writeFixture(t, filepath.Join(resources, "dicts", "internal", "other", "words_2.tsv"), "词条\tpinyin\n外部\tzz\n")
 	r, err := NewRuntime(resources, directory)
 	if err != nil {
 		t.Fatal(err)

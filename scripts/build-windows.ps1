@@ -25,7 +25,7 @@ try {
 	Remove-Item "$packageDirectory/resources/dicts/internal" -Recurse -Force -ErrorAction SilentlyContinue
 	New-Item -ItemType Directory -Force "$packageDirectory/resources/dicts/internal" | Out-Null
 	if (Test-Path dicts/internal) {
-		Get-ChildItem dicts/internal -File -Filter '*.txt' | Copy-Item -Destination "$packageDirectory/resources/dicts/internal/"
+		Get-ChildItem dicts/internal | Copy-Item -Recurse -Force -Destination "$packageDirectory/resources/dicts/internal/"
 	}
 	New-Item -ItemType Directory -Force "$packageDirectory/resources/dicts/metadata" | Out-Null
 	Copy-Item dicts/metadata/hanzi.tsv "$packageDirectory/resources/dicts/metadata/"
