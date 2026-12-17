@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -260,7 +261,7 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 	return result
 }
 
-// Personal dictionaries are optional; bundled external files are never loaded here.
+// Missing optional files are empty; callers select internal or personal paths explicitly.
 func loadOptionalRows(path string, pinyin bool) ([]dictionaryRow, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
@@ -271,4 +272,51 @@ func loadOptionalRows(path string, pinyin bool) ([]dictionaryRow, error) {
 	}
 	defer f.Close()
 	return readRows(f, pinyin)
+}
+
+// Internal dictionaries are plain TXT resources, separate from on-demand bundles.
+// ReadDir supplies a stable filename order; missing resources allow empty fixtures.
+func internalDictionaryPaths(resources string) ([]string, error) {
+	directory := filepath.Join(resources, "dicts", "internal")
+	entries, err := os.ReadDir(directory)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".txt") {
+			paths = append(paths, filepath.Join(directory, entry.Name()))
+		}
+	}
+	return paths, nil
+}
+
+func appendDictionaryRows(target, rows []dictionaryRow) []dictionaryRow {
+	for i := range rows {
+		rows[i].order = len(target) + i
+	}
+	return append(target, rows...)
+}
+
+func loadInternalRows(resources string) (wubi, pinyin []dictionaryRow, err error) {
+	paths, err := internalDictionaryPaths(resources)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, path := range paths {
+		isPinyin := strings.HasPrefix(filepath.Base(path), "pinyin")
+		rows, err := loadOptionalRows(path, isPinyin)
+		if err != nil {
+			return nil, nil, fmt.Errorf("读取内置词库 %s：%w", filepath.Base(path), err)
+		}
+		if isPinyin {
+			pinyin = appendDictionaryRows(pinyin, rows)
+		} else {
+			wubi = appendDictionaryRows(wubi, rows)
+		}
+	}
+	return wubi, pinyin, nil
 }

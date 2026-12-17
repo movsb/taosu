@@ -172,7 +172,7 @@ func TestIdleSessionDoesNotRetainReplacedSnapshot(t *testing.T) {
 	runtime.KeepAlive(session)
 }
 
-func TestRuntimeDoesNotLoadBundledDictionaries(t *testing.T) {
+func TestRuntimeDoesNotLoadExternalDictionaries(t *testing.T) {
 	resources, directory := t.TempDir(), t.TempDir()
 	writeFixture(t, filepath.Join(resources, "wubi86_jidian.txt"), "你\twq\n")
 	writeFixture(t, filepath.Join(resources, "pinyin_simp.txt"), "你\tni\n")
@@ -200,5 +200,85 @@ func TestRuntimeDoesNotLoadBundledDictionaries(t *testing.T) {
 	awaitRuntime(t, func() bool { return len(r.Lookup(Pinyin, "nihao")) == 1 })
 	if len(r.Lookup(Wubi, "wqvb")) != 0 {
 		t.Fatal("external roots were loaded implicitly")
+	}
+}
+
+func TestRuntimeLoadsInternalDictionariesAndUserRows(t *testing.T) {
+	resources, directory := t.TempDir(), t.TempDir()
+	internal := filepath.Join(resources, "dicts", "internal")
+	writeFixture(t, filepath.Join(internal, "wubi_a.txt"), "# first source\n式\taa\n你\twqiy\n")
+	writeFixture(t, filepath.Join(internal, "wubi_b.txt"), "戒\taa\n好\tvbg\n")
+	writeFixture(t, filepath.Join(internal, "pinyin.txt"), "你\tni\n好\thao\n")
+	writeFixture(t, filepath.Join(internal, "ignored.md"), "忽略\tzz\n")
+	writeFixture(t, filepath.Join(directory, "wubi.txt"), "式\taa\n你\twq\n")
+	writeFixture(t, filepath.Join(directory, "manual.txt"), "你好\tni hao\n")
+	writeFixture(t, filepath.Join(resources, "dicts", "external", "bundle", "wubi.txt"), "外部\tzz\n")
+	r, err := NewRuntime(resources, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	got := r.Lookup(Wubi, "aa")
+	if len(got) != 2 || got[0].Text != "式" || got[1].Text != "戒" {
+		t.Fatalf("multiple internal files lost source order or deduplication: %+v", got)
+	}
+	if len(r.Lookup(Wubi, "wqvb")) != 1 || len(r.Lookup(Pinyin, "nihao")) != 1 {
+		t.Fatal("manual phrase did not use internal roots and readings")
+	}
+	if got := r.Lookup(Wubi, "wq"); len(got) == 0 || got[0].Text != "你" || !got[0].Exact || len(r.Lookup(Wubi, "zz")) != 0 {
+		t.Fatal("user rows were lost or external/non-TXT files loaded by default")
+	}
+	before := r.Snapshot()
+	writeFixture(t, filepath.Join(internal, "wubi_added.txt"), "新\tusrh\n")
+	r.RequestReload()
+	awaitRuntime(t, func() bool { return r.Snapshot() != before && !r.Busy() })
+	if len(r.Lookup(Wubi, "usrh")) != 1 {
+		t.Fatal("reload did not discover an added internal file")
+	}
+	if err := os.Remove(filepath.Join(internal, "wubi_added.txt")); err != nil {
+		t.Fatal(err)
+	}
+	before = r.Snapshot()
+	writeFixture(t, filepath.Join(internal, "wubi_b.txt"), "工\ta\n")
+	r.RequestReload()
+	awaitRuntime(t, func() bool { return r.Snapshot() != before && !r.Busy() })
+	if len(r.Lookup(Wubi, "usrh")) != 0 || r.Snapshot().Dictionary.Contains("好") {
+		t.Fatal("reload kept removed or replaced internal entries")
+	}
+	if got := r.Lookup(Wubi, "a"); len(got) == 0 || got[0].Text != "工" {
+		t.Fatalf("reload lost the replacement internal entry: %+v", got)
+	}
+	if err := r.Exclude("工", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Lookup(Wubi, "a"); len(got) != 1 || got[0].Text != "式" {
+		t.Fatal("exclusion did not apply to an internal entry")
+	}
+}
+
+func TestRuntimeInternalSourceStampTracksFiles(t *testing.T) {
+	resources := t.TempDir()
+	r := &Runtime{Resources: resources, Directory: t.TempDir()}
+	before, err := r.sourceStamp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(resources, "dicts", "internal", "wubi.txt")
+	writeFixture(t, file, "工\ta\n")
+	after, err := r.sourceStamp()
+	if err != nil || before == after {
+		t.Fatalf("added internal file was not tracked: %v", err)
+	}
+	writeFixture(t, file, "工\ta\n式\taa\n")
+	changed, err := r.sourceStamp()
+	if err != nil || changed == after {
+		t.Fatalf("internal content change was not tracked: %v", err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := r.sourceStamp()
+	if err != nil || removed == changed {
+		t.Fatalf("removed internal file was not tracked: %v", err)
 	}
 }

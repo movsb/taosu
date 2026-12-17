@@ -1,6 +1,7 @@
 #!/bin/bash
 # Cross-build the shared Go core, offline query helper and resources. TSF is built separately.
 set -euo pipefail
+shopt -s nullglob
 cd "$(dirname "$0")/.."
 arch=${1:-amd64}
 case "$arch" in
@@ -9,7 +10,11 @@ case "$arch" in
 esac
 output="$PWD/build/windows-$arch"
 rm -rf "$output"
-mkdir -p "$output/licenses" "$output/resources"
+mkdir -p "$output/licenses" "$output/resources/dicts/internal"
+internal_dicts=(dicts/internal/*.txt)
+if [ ${#internal_dicts[@]} -gt 0 ]; then
+	cp "${internal_dicts[@]}" "$output/resources/dicts/internal/"
+fi
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 ./scripts/build-taosu-query.sh "$output/TaosuQuery.exe"
 GOOS=windows GOARCH="$arch" CGO_ENABLED=0 GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-H=windowsgui' -o "$output/TaosuCore.exe" ./cmd/taosu-core
 shasum -a 256 "$output/TaosuCore.exe" | cut -d ' ' -f 1 > "$output/resources/CoreVersion.txt"

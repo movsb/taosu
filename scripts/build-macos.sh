@@ -8,6 +8,11 @@ mkdir -p build/module-cache
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
+mkdir -p "$app/Contents/Resources/dicts/internal"
+internal_dicts=(dicts/internal/*.txt)
+if [ ${#internal_dicts[@]} -gt 0 ]; then
+	cp "${internal_dicts[@]}" "$app/Contents/Resources/dicts/internal/"
+fi
 xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
 	"$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
 printf '%s\n' "$PWD" > "$app/Contents/Resources/DevelopmentSourcePath.txt"

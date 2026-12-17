@@ -22,6 +22,11 @@ try {
 	Invoke-Checked { cmake --build $buildDirectory --config $Configuration }
 	Invoke-Checked { ctest --test-dir $buildDirectory -C $Configuration --output-on-failure }
 	New-Item -ItemType Directory -Force "$packageDirectory/resources", "$packageDirectory/licenses", "$staging/dictionaries/external/bundle" | Out-Null
+	Remove-Item "$packageDirectory/resources/dicts/internal" -Recurse -Force -ErrorAction SilentlyContinue
+	New-Item -ItemType Directory -Force "$packageDirectory/resources/dicts/internal" | Out-Null
+	if (Test-Path dicts/internal) {
+		Get-ChildItem dicts/internal -File -Filter '*.txt' | Copy-Item -Destination "$packageDirectory/resources/dicts/internal/"
+	}
 	$env:GOOS = 'windows'
 	$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
 	$env:CGO_ENABLED = '0'

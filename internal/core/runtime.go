@@ -97,15 +97,25 @@ func (r *Runtime) RequestReload() {
 	default:
 	}
 }
-func (r *Runtime) sourceFiles() []string {
-	return []string{
+func (r *Runtime) sourceFiles() ([]string, error) {
+	internal, err := internalDictionaryPaths(r.Resources)
+	if err != nil {
+		return nil, err
+	}
+	files := []string{
+		filepath.Join(r.Resources, "dicts", "internal"),
 		filepath.Join(r.Directory, "wubi.txt"), filepath.Join(r.Directory, "pinyin.txt"),
 		filepath.Join(r.Directory, "manual.txt"), filepath.Join(r.Directory, "excluded.txt"), filepath.Join(r.Directory, "frequencies.txt"), filepath.Join(r.Directory, "settings.json"),
 	}
+	return append(files, internal...), nil
 }
 func (r *Runtime) sourceStamp() (string, error) {
+	files, err := r.sourceFiles()
+	if err != nil {
+		return "", err
+	}
 	var result strings.Builder
-	for _, path := range r.sourceFiles() {
+	for _, path := range files {
 		info, err := os.Stat(path)
 		if os.IsNotExist(err) {
 			fmt.Fprintln(&result, path, "missing")
@@ -123,14 +133,20 @@ func (r *Runtime) load() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := loadOptionalRows(filepath.Join(r.Directory, "wubi.txt"), false)
+	w, p, err := loadInternalRows(r.Resources)
 	if err != nil {
 		return nil, err
 	}
-	p, err := loadOptionalRows(filepath.Join(r.Directory, "pinyin.txt"), true)
+	userWubi, err := loadOptionalRows(filepath.Join(r.Directory, "wubi.txt"), false)
 	if err != nil {
 		return nil, err
 	}
+	userPinyin, err := loadOptionalRows(filepath.Join(r.Directory, "pinyin.txt"), true)
+	if err != nil {
+		return nil, err
+	}
+	w = appendDictionaryRows(w, userWubi)
+	p = appendDictionaryRows(p, userPinyin)
 	user, err := LoadUser(r.Directory)
 	if err != nil {
 		return nil, err
