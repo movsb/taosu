@@ -10,7 +10,7 @@ Windows 版本使用 C++17 TSF 薄宿主和当前用户共享的 Go 核心，与
 
 选择与 **Windows 系统架构** 一致的 `taosu-windows-x64-preview.zip` 或 `taosu-windows-arm64-preview.zip`。
 
-测试包包含 `Taosu.dll`、`TaosuCore.exe`、查询程序、词库、版本摘要、CLI、性能与接口测试、安装脚本和许可。使用测试包无需安装 Go、Visual Studio、Python 或 CMake。
+测试包包含 `Taosu.dll`、`TaosuCore.exe`、查询程序、内嵌内部词库、版本摘要、CLI、性能与接口测试、安装脚本和许可。使用测试包无需安装 Go、Visual Studio、Python 或 CMake。外部词库不随包提供，首次启动后后台下载到 `%APPDATA%\Taosu\dicts\`，之后每周检查更新；自备词库放在 `%APPDATA%\Taosu\external\`。安装目录不保存外部词库。
 
 解压到 Windows 本地目录，在包目录运行：
 

@@ -16,6 +16,7 @@ import (
 	"taosu/dicts"
 	"taosu/internal/core"
 	"taosu/internal/coreservice"
+	"taosu/internal/externaldicts"
 )
 
 func run() error {
@@ -53,6 +54,9 @@ func run() error {
 	options := coreservice.DaemonOptions{
 		Dictionaries: dicts.Files, Resources: *resources, Directory: *directory, Executable: executable, Replace: *replace,
 		Queries: core.ProcessQueries{Executable: *query, Resources: *resources, Directory: *directory},
+	}
+	if dicts.Files != nil && os.Getenv("TAOSU_DISABLE_DICT_UPDATES") != "1" {
+		options.Background = (externaldicts.Updater{Directory: filepath.Join(*directory, "dicts")}).Run
 	}
 	if *printEndpoint {
 		options.Ready = func(record coreservice.Endpoint) error { return json.NewEncoder(os.Stdout).Encode(record) }

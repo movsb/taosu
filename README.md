@@ -1,6 +1,6 @@
 # 桃酥
 
-桃酥是一款 86 五笔输入法，支持全拼输入和五笔反查，也能添加个人词语、搜索符号与 emoji。词库随应用提供，个人词库和使用记录保存在本机。
+桃酥是一款 86 五笔输入法，支持全拼输入和五笔反查，也能添加个人词语、搜索符号与 emoji。内部词库随应用提供，外部查询词库在首次启动后后台下载；个人词库和使用记录保存在本机。
 
 ## 主要功能
 
@@ -25,7 +25,9 @@
 
 ### macOS
 
-当前通过源码安装。先按[开发文档](docs/development.md#构建与运行)准备构建工具，然后在项目目录执行：
+从 [GitHub Releases](https://github.com/movsb/taosu/releases/latest) 下载 `taosu-vX.Y.Z-macos-arm64.zip`（仅支持 Apple Silicon）。解压后将「桃酥.app」复制到 `~/Library/Input Methods/`。下载包使用临时签名，尚未进行 Developer ID 签名及公证。
+
+也可以通过源码安装，先按[开发文档](docs/development.md#构建与运行)准备构建工具，然后在项目目录执行：
 
 ```bash
 ./scripts/install-macos.sh
@@ -42,7 +44,7 @@
 
 ### Windows 版本
 
-选择与系统架构一致的测试包：Intel/AMD 电脑选 x64，Windows on Arm 选 ARM64。安装和运行不需要 Visual Studio、Go 或 CMake。
+从 [GitHub Releases](https://github.com/movsb/taosu/releases/latest) 下载 `taosu-vX.Y.Z-windows-x64.zip`，适用于 Intel/AMD x64 系统。自动发布仅提供 x64；ARM64 需自行构建。安装和运行不需要 Visual Studio、Go 或 CMake。
 
 解压到本地磁盘，在包目录打开 PowerShell，依次执行：
 
@@ -149,7 +151,7 @@ Windows 版尚未完成浏览器、Office、游戏和多屏兼容性验证，暂
 
 Escape 或 Backspace 返回原编码，不保存；修改编码会取消本次查询。没有输入编码时，`*` 正常输入星号。缺少所需单字读音时会提示，不能保存。
 
-外部词库只在主动查询时使用，不会默认加入普通候选。可以在用户词库目录的 `external/` 下添加 UTF-8 TXT 文件，每行是 `词条<Tab>拼音`，拼音没有时留空。五笔码由内部单字编码自动生成；未标拼音的词会尝试使用已有单字读音匹配。随应用词库的下载与更新方法见[开发文档](docs/development.md#词库下载与维护)。
+外部词库只在主动查询时使用，不会默认加入普通候选。可以在用户词库目录的 `external/` 下添加 UTF-8 TXT 文件，每行是 `词条<Tab>拼音`，拼音没有时留空。五笔码由内部单字编码自动生成；未标拼音的词会尝试使用已有单字读音匹配。外部查询词库不随安装包提供，首次启动后自动下载到用户词库目录的 `dicts/`，每周后台检查上游更新。下载失败不影响普通输入，已有词库继续可用；下载或更新成功后，下次查询即生效，无需重装。用户自备的 `external/` 不会被自动更新器改写。
 
 ### 编辑与备份
 
@@ -165,10 +167,11 @@ Escape 或 Backspace 返回原编码，不保存；修改编码会取消本次�
 | `excluded.txt` | 删除或隐藏候选的规则 |
 | `frequencies.txt` | 自动累计的个人选词次数 |
 | `settings.json` | 可选设置 |
+| `dicts/` | 自动下载的外部查询词库、来源许可和更新记录 |
 | `external/` | 自行添加、只供按需查询的词库 |
 | `tmp/` | 自动生成的报告和日志，无需备份 |
 
-备份需要保留的文件和 `external/` 即可。手动编辑后点击「重新加载词库」生效；程序不会自动检测文件修改。通过输入法造词、删除候选则会立即更新。
+备份需要保留的文件和 `external/` 即可；`dicts/` 可重新下载，也可一并备份。手动编辑后点击「重新加载词库」生效；程序不会自动检测文件修改。通过输入法造词、删除候选则会立即更新。
 
 `manual.txt` 使用 UTF-8，每行一个词语，词语和拼音之间必须是实际的 **Tab**：
 
@@ -231,12 +234,12 @@ Windows 更新时运行新包中的安装脚本；已打开的应用可能需要
 
 **个人词条没有生效？** 确认文件使用 UTF-8、词语和拼音用 Tab 分隔，并已点击「重新加载词库」。若拼音可以输入而五笔不行，检查是否关闭了自动补词，或缺少单字编码。详细原因见用户目录的 `tmp/dictionary-load-issues.log` 和 `tmp/dictionary-merge-report.md`。
 
-**外部查询没有新词？** 查询只显示尚未收录的词；也可能尚未提供外部词库。自行添加到用户目录的 `external/`，或按[开发文档](docs/development.md#词库下载与维护)下载并重新打包随应用词库。
+**外部查询没有新词？** 查询只显示尚未收录的词；也可能尚未提供外部词库。首次启动的后台下载可能尚未完成，或网络暂不可用；也可以自行添加到用户目录的 `external/`。
 
 **手动更新失败？** 查看终端输出；构建工具、测试和排查方法见[开发文档](docs/development.md)。
 
 ## 来源与开发
 
-第三方来源见[来源清单](licenses/sources.json)，完整许可随应用附在 `ThirdPartyNotices.txt` 中。
+第三方来源见[来源清单](licenses/sources.json)，应用内资源的完整许可附在 `ThirdPartyNotices.txt` 中；自动下载的外部词库来源和许可保存在用户 `dicts/` 的同名 `.md` 文件中。
 
 开发相关内容已移至[开发文档](docs/development.md)，包括构建与签名、内部及外部词库维护、架构、测试、性能诊断和分发。

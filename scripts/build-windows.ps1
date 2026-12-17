@@ -11,6 +11,12 @@ $packageDirectory = Join-Path $repo "build/windows-$($Architecture.ToLower())"
 $previousGOOS = $env:GOOS
 $previousGOARCH = $env:GOARCH
 $previousCGO = $env:CGO_ENABLED
+$queryBuildFlags = @('-trimpath')
+$coreLinkFlags = '-H=windowsgui'
+if ($Configuration -eq 'Release') {
+	$queryBuildFlags += @('-ldflags', '-s -w')
+	$coreLinkFlags += ' -s -w'
+}
 function Invoke-Checked([scriptblock]$Command) {
 	& $Command
 	if ($LASTEXITCODE -ne 0) { throw "命令执行失败，退出码 $LASTEXITCODE" }
@@ -20,15 +26,18 @@ try {
 	Invoke-Checked { cmake -S windows -B $buildDirectory -A $Architecture }
 	Invoke-Checked { cmake --build $buildDirectory --config $Configuration }
 	Invoke-Checked { ctest --test-dir $buildDirectory -C $Configuration --output-on-failure }
+	# Clear package resources so old loose external dictionaries are never shipped.
+	foreach ($folder in @('resources', 'dicts', 'external')) {
+		Remove-Item (Join-Path $packageDirectory $folder) -Recurse -Force -ErrorAction SilentlyContinue
+	}
 	New-Item -ItemType Directory -Force "$packageDirectory/resources" | Out-Null
-	Remove-Item "$packageDirectory/resources/dicts" -Recurse -Force -ErrorAction SilentlyContinue
 	$env:GOOS = 'windows'
 	$env:GOARCH = if ($Architecture -eq 'ARM64') { 'arm64' } else { 'amd64' }
 	$env:CGO_ENABLED = '0'
 	if ($CoreExecutable) {
 		Copy-Item (Resolve-Path $CoreExecutable).Path "$packageDirectory/TaosuCore.exe"
 	} else {
-		Invoke-Checked { go build -trimpath -ldflags '-H=windowsgui' -o "$packageDirectory/TaosuCore.exe" ./cmd/taosu-core }
+		Invoke-Checked { go build -trimpath -ldflags $coreLinkFlags -o "$packageDirectory/TaosuCore.exe" ./cmd/taosu-core }
 	}
 	(Get-FileHash -Algorithm SHA256 "$packageDirectory/TaosuCore.exe").Hash.ToLower() | Set-Content -Encoding Ascii "$packageDirectory/resources/CoreVersion.txt"
 	if ($QueryExecutable) {
@@ -40,11 +49,7 @@ try {
 		if ($offset -lt 64 -or $offset -gt $bytes.Length - 6 -or [BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne $machine) { throw '查询程序的 PE 架构与目标不匹配。' }
 		Copy-Item $helper "$packageDirectory/TaosuQuery.exe"
 	} else {
-		$queryTags = @()
-		if ((Test-Path dicts/external/bundle) -and @(Get-ChildItem dicts/external/bundle -File -Filter '*.txt').Count -gt 0) {
-			$queryTags = @('-tags', 'externaldicts')
-		}
-		Invoke-Checked { go build @queryTags -o "$packageDirectory/TaosuQuery.exe" ./cmd/taosu-query }
+		Invoke-Checked { go build @queryBuildFlags -o "$packageDirectory/TaosuQuery.exe" ./cmd/taosu-query }
 	}
 	foreach ($binary in @('TaosuCore.exe', 'TaosuQuery.exe')) {
 		$bytes = [IO.File]::ReadAllBytes((Join-Path $packageDirectory $binary))

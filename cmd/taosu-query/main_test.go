@@ -64,7 +64,7 @@ func TestNormalizedExternalQuery(t *testing.T) {
 	internal := filepath.Join(resources, "dicts", "internal", "characters")
 	writeFixture(t, internal, "wubi.txt", "重\ttg\n重\ttgjf\n中\tkhkk\n国\tlgyi\n人\twwww\n山\tmmmm\n")
 	writeFixture(t, internal, "pinyin.txt", "重\tzhong\n重\tchong\n中\tzhong\n国\tguo\n人\tren\n山\tshan\n")
-	writeFixture(t, filepath.Join(resources, "external"), "words.txt", "重中\tchóng zhōng\n重中国\t\n重中国人\t\n重中国中人\t\n重山\t\n外部未知\twai bu wei zhi\n")
+	writeFixture(t, filepath.Join(data, "dicts"), "words.txt", "重中\tchóng zhōng\n重中国\t\n重中国人\t\n重中国中人\t\n重山\t\n外部未知\twai bu wei zhi\n")
 	writeFixture(t, filepath.Join(data, "external"), "words.txt", "重中\tzhong zhong\n中重\tzhong chong\n")
 	// Legacy roots outside internal must never affect generated codes.
 	writeFixture(t, resources, "wubi.txt", "重\tabcd\n")
@@ -104,7 +104,7 @@ func TestNormalizedExternalQuery(t *testing.T) {
 
 func TestPinyinExpansion(t *testing.T) {
 	resources, data := t.TempDir(), t.TempDir()
-	writeFixture(t, filepath.Join(resources, "external"), "words.txt", "西安市\txi an shi\n先\txian\n西安\txi an\n")
+	writeFixture(t, filepath.Join(data, "dicts"), "words.txt", "西安市\txi an shi\n先\txian\n西安\txi an\n")
 	writeFixture(t, filepath.Join(data, "external"), "words.txt", "西安\txi an\n西岸\txi an\n")
 	writeFixture(t, data, "excluded.txt", "西岸\n")
 	for code, want := range map[string][]string{
@@ -152,5 +152,24 @@ func TestResourceDirectory(t *testing.T) {
 		if got := resourceDirectory(filepath.FromSlash(test.executable), test.platform); got != filepath.FromSlash(test.want) {
 			t.Fatalf("%s: %s, want %s", test.platform, got, test.want)
 		}
+	}
+}
+
+func TestInstallationExternalDictionariesAreIgnored(t *testing.T) {
+	if dicts.Files == nil {
+		t.Skip("fixture build")
+	}
+	resources, data := t.TempDir(), t.TempDir()
+	for _, directory := range []string{"external", "dicts/external/bundle"} {
+		writeFixture(t, filepath.Join(resources, directory), "legacy.txt", "中国\tzhong guo\n")
+	}
+	got, err := queryByModeFS(resources, data, "zhongguo", true, dicts.Files)
+	if err != nil || len(got.Words) != 0 {
+		t.Fatalf("loaded an installation external dictionary: %+v %v", got, err)
+	}
+	writeFixture(t, filepath.Join(data, "dicts"), "downloaded.txt", "中国\tzhong guo\n")
+	got, err = queryByModeFS(resources, data, "zhongguo", true, dicts.Files)
+	if err != nil || !reflect.DeepEqual(got.Words, []string{"中国"}) {
+		t.Fatalf("did not load user downloaded dictionary: %+v %v", got, err)
 	}
 }

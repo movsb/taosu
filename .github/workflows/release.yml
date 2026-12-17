@@ -1,0 +1,125 @@
+name: 构建并发布
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: 验证版本标签
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+
+  macos:
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: 构建并测试 macOS ARM64
+        run: |
+          test "$(uname -m)" = arm64
+          ./scripts/build-macos.sh
+      - name: 设置版本并打包
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          app='build/桃酥.app'
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${TAG#v}" "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/taosu-${TAG}-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  windows:
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: 测试 Go 核心
+        run: |
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go 测试失败' }
+      - name: 构建并检查 Windows x64
+        run: |
+          ./scripts/build-windows.ps1 -Architecture x64
+          ./scripts/smoke-windows.ps1 -PackageDirectory build/windows-x64
+      - name: 打包
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows-x64/* -DestinationPath "dist/taosu-$env:TAG-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*-*
+          path: dist
+          merge-multiple: true
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        working-directory: dist
+        run: |
+          test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 2
+          cat > notes.md <<'NOTES'
+          下载与系统匹配的安装包：macOS ARM64（Apple Silicon，macOS 13+）或 Windows x64（实验版）。
+
+          macOS：解压后将「桃酥.app」放入 ~/Library/Input Methods/，注销并重新登录后，在系统设置的简体中文输入源中添加「桃酥」。此包使用临时签名，未经过 Developer ID 签名及公证。
+
+          外部词库不随包提供；首次启动后自动下载到用户词库目录，并每周检查更新。
+
+          Windows：解压后先运行 smoke-windows.ps1，通过后运行 install-windows.ps1。详细使用方法见仓库 README。
+          NOTES
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" ./*.zip --clobber
+          else
+            gh release create "$TAG" ./*.zip --verify-tag --title "桃酥 $TAG" --notes-file notes.md --generate-notes
+          fi

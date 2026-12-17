@@ -12,12 +12,8 @@ def build_notices(destination, offline=False):
 	manifest = json.loads((root / 'licenses/sources.json').read_text(encoding='utf-8'))
 	cache = root / 'build/license-cache'
 	cache.mkdir(parents=True, exist_ok=True)
-	def included(source):
-		paths = source.get('include_if', [])
-		if isinstance(paths, str):
-			paths = [paths]
-		return not paths or any((root / path).exists() for path in paths)
-	sources = [source for source in manifest['sources'] if included(source)]
+	# Runtime dictionary downloads carry their own attribution and licenses.
+	sources = [source for source in manifest['sources'] if not source.get('download_only')]
 	parts = ['第三方来源、修改说明与许可证\n']
 	for source in sources:
 		parts.append('\n'.join([source['name'], source['url'], source.get('related_url', ''), source['notice'], 'License: ' + source.get('license', '未确认')]).replace('\n\n', '\n'))
@@ -34,10 +30,6 @@ def build_notices(destination, offline=False):
 				raise ValueError(f'上游许可已变化，请核对并更新来源清单：{key}')
 			path.write_bytes(data)
 		parts.append(key + '\n\n' + data.decode('utf-8'))
-	# Retain original attribution supplied with downloaded dictionaries separately
-	# from the compact, tracked manifest; these files are not added to source control.
-	for note in sorted((root / 'dicts/external/bundle').glob('*.md')):
-		parts.append(note.read_text(encoding='utf-8'))
 	destination.parent.mkdir(parents=True, exist_ok=True)
 	destination.write_text('\n\n' + ('\n\n' + '=' * 72 + '\n\n').join(parts), encoding='utf-8')
 

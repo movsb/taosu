@@ -20,7 +20,6 @@ import (
 	"strings"
 
 	"taosu/dicts"
-	"taosu/dicts/external"
 	"taosu/internal/core"
 	"taosu/internal/unicodesearch"
 )
@@ -149,7 +148,6 @@ func queryByModeFS(resources, data, code string, pinyin bool, internal fs.FS) (q
 	}
 	excluded := map[string]bool{}
 	userFiles := os.DirFS(data)
-	resourceFiles := os.DirFS(resources)
 	err := (dictionaryPath{userFiles, "excluded.txt"}).scan(func(line string) {
 		word := strings.Trim(strings.TrimSpace(strings.SplitN(line, "#", 2)[0]), "\ufeff")
 		if word != "" {
@@ -178,9 +176,7 @@ func queryByModeFS(resources, data, code string, pinyin bool, internal fs.FS) (q
 	}
 	var sources []dictionaryPath
 	for _, directory := range []dictionaryPath{
-		{external.Files, "bundle"},
-		{resourceFiles, "dicts/external/bundle"},
-		{resourceFiles, "external"},
+		{userFiles, "dicts"},
 		{userFiles, "external"},
 	} {
 		if directory.files == nil {

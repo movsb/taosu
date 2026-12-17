@@ -120,3 +120,28 @@ func TestDaemonWaitsForLastConnectionBeforeIdleExit(t *testing.T) {
 		t.Fatal("did not exit after last connection closed")
 	}
 }
+
+func TestDaemonCancelsAndJoinsBackgroundWorker(t *testing.T) {
+	options := daemonFixture(t)
+	started, stopped := make(chan struct{}), make(chan struct{})
+	options.Background = func(ctx context.Context) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := RunDaemon(ctx, options); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	default:
+		t.Fatal("background worker was not started")
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("daemon returned before its background worker stopped")
+	}
+}

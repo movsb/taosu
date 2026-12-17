@@ -33,6 +33,7 @@ type DaemonOptions struct {
 	Queries              core.Queries
 	IdleTimeout          time.Duration
 	Ready                func(Endpoint) error
+	Background           func(context.Context)
 }
 
 // RunDaemon owns the process lock until all connections and background work end.
@@ -125,6 +126,14 @@ func RunDaemon(ctx context.Context, options DaemonOptions) (runErr error) {
 	gate.Close()
 	gate = nil
 	cancelStartup()
+	if options.Background != nil {
+		backgroundDone := make(chan struct{})
+		go func() {
+			defer close(backgroundDone)
+			options.Background(ctx)
+		}()
+		defer func() { cancel(); <-backgroundDone }()
+	}
 	idle := options.IdleTimeout
 	if idle <= 0 {
 		idle = 2 * time.Minute

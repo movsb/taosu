@@ -16,7 +16,7 @@ xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
 	-target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
 	macos/NativeTypes.swift macos/CoreClient.swift macos/CoreService.swift macos/RemoteEngine.swift macos/KeyEvent.swift macos/InputController.swift macos/main.swift \
 	-o "$app/Contents/MacOS/Taosu"
-GOCACHE="$PWD/build/go-cache" go build -trimpath -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
+GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-s -w' -o "$app/Contents/MacOS/TaosuCore" ./cmd/taosu-core
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
 

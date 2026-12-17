@@ -27,7 +27,7 @@ xcode-select --install
 ./scripts/reload-macos.sh
 ```
 
-产物为 `build/桃酥.app`，默认目标为当前 Mac 架构，使用本地临时签名。安装位置为 `~/Library/Input Methods/桃酥.app`。添加输入源见 [README](../README.md#安装)。更新脚本先验证新包，再替换并重启，失败时尝试回退；不提供输入法菜单构建入口。
+产物为 `build/桃酥.app`，默认目标为当前 Mac 架构，使用本地临时签名。Go 发布产物统一使用 `-trimpath -ldflags="-s -w"` 去除构建路径、符号表和 DWARF 调试信息；Swift 使用 `-O`，Windows C++ 默认使用 Release。Windows 原生构建选择 Debug 时保留 Go 调试信息。安装位置为 `~/Library/Input Methods/桃酥.app`。添加输入源见 [README](../README.md#安装)。更新脚本先验证新包，再替换并重启，失败时尝试回退；不提供输入法菜单构建入口。
 
 Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包名为 `taosu-windows-x64-preview.zip` 或 `taosu-windows-arm64-preview.zip`。Go 共享核心负责业务逻辑，原生宿主只负责平台集成；运行时无需安装 Go、Python、Visual Studio 或 CMake。
 
@@ -47,25 +47,23 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 ### 外部词库
 
-以下下载均可选，不影响内部词库使用。在项目目录执行：
+安装包不再嵌入或复制外部词库。共享核心启动后异步检查用户词库目录的 `dicts/`，下载缺失的预设词库。macOS 默认位置为 `~/Library/Application Support/桃酥/dicts/`，Windows 为 `%APPDATA%\Taosu\dicts\`，与安装目录无关，升级后继续使用。
 
-```bash
-./scripts/get-dicts.sh
-./scripts/get-pinyin-dict.sh
-./scripts/get-ice-dicts.sh
-```
-
-| 脚本 | 来源 |
+| 来源 | 内容 |
 | --- | --- |
-| `get-dicts.sh` | [极点五笔 86](https://github.com/KyleBing/rime-wubi86-jidian)，包括原主词库及扩展 |
-| `get-pinyin-dict.sh` | [Rime 袖珍简化字拼音](https://github.com/rime/rime-pinyin-simp) |
-| `get-ice-dicts.sh` | [雾凇拼音](https://github.com/iDvel/rime-ice/tree/main/cn_dicts)的 `41448`、`8105`、`base`、`ext`、`others`、`tencent` |
+| [极点五笔 86](https://github.com/KyleBing/rime-wubi86-jidian) | 主词库及两组扩展 |
+| [Rime 袖珍简化字拼音](https://github.com/rime/rime-pinyin-simp) | `pinyin_simp` |
+| [雾凇拼音](https://github.com/iDvel/rime-ice/tree/main/cn_dicts) | `41448`、`8105`、`base`、`ext`、`others`、`tencent` |
 
-生成结果统一放在 `dicts/external/bundle/`，不提交到 Git。`normalize-external-dict.py` 将数据规范化为 `词条<Tab>拼音`，拼音可空，去除原五笔码、权重和重复行；上游说明存为同名 `.md`，不保留原始 `.dict.yaml`。查询程序根据内部单字全码重新生成五笔码，缺少内部编码的词只提供可用的拼音查询。
+更新器用 Go 实现，无需 Python 或构建工具。下载后转换为 `词条<Tab>拼音`，去除原五笔码、权重及重复行，保留上游说明和完整许可到同名 `.md`。极点来源中未确认独立许可的情况也记录在说明中。
 
-下载或更新后需重新构建部署，例如运行 `./scripts/reload-macos.sh`。这些词库仅供按 `*` 查询，不加入普通候选。用户自备外部词库无需重新打包，放入用户目录的 `external/` 即可。
+`dicts/.updates.json` 为每个托管词库保存上游 URL、ETag、Last-Modified、本地内容摘要、最近成功检查时间和下次检查时间。优先通过 `If-None-Match`、否则通过 `If-Modified-Since` 每周检查一次；未变化时不下载正文。核心在运行期间使用定时器，退出时取消；停机期间错过的检查会在下次启动补做。失败一小时后重试，重启也遵守记录的重试时间。删除某个托管 TXT 后，下次启动会重新下载。
 
-外部词库 embed 定义统一位于 `dicts/external/`，仅查询程序引用该 Go 包。构建脚本检测到 `dicts/external/bundle/*.txt` 时启用 `externaldicts` 标签，直接构建 `./cmd/taosu-query`，不再复制源码或暂存词库。未下载词库时使用空文件系统，不需要占位目录；Core 构建不启用此标签，也不引用外部词库包。
+下载在后台进行，不阻塞输入。更新器持有进程文件锁；HTTP 错误、超时、取消、空文件、无效 UTF-8、大小异常、格式错误及词库异常缩小时均保留旧文件。完整转换和许可获取成功后，通过同目录临时文件写入、同步并替换词库，避免查询读到半个文件。检测到用户修改过托管 TXT 时停止覆盖该文件；未托管的同名文件和自备词库也不覆盖。可设置环境变量 `TAOSU_DISABLE_DICT_UPDATES=1` 禁用自动联网，集成测试和 Windows smoke 使用此开关保持离线。
+
+查询程序只扫描用户 `dicts/` 及 `external/` 的规范化 TXT，不再读取安装目录外部词库，也不使用外部 embed。下载完成后下次查询直接生效。这些词库仅供按 `*` 查询，不加入普通候选。自行维护的词库请放在用户 `external/`。
+
+源码中的 `get-dicts.sh`、`get-pinyin-dict.sh`、`get-ice-dicts.sh` 和 `normalize-external-dict.py` 保留为开发转换工具，输出到忽略提交的 `dicts/external/bundle/`，不参与构建或发布；如需手动使用，复制规范化 TXT 和来源说明到用户 `external/` 即可，无需重新打包。
 
 ## 架构
 
@@ -84,7 +82,7 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 ## 词库与持久化
 
-常驻词库源文件为项目中的 `dicts/internal/**/*.txt`（`pinyin*.txt` 为拼音，其余为五笔），并读取 `dicts/internal/words/*.tsv` 的词条、拼音和频序；词语按内部单字最长可用编码生成五笔码，带调拼音转换为查询码，频序倒数作为默认权重，个人词频优先，再合并用户目录的可选 `wubi.txt`、`pinyin.txt` 和 `manual.txt`。内部词库和元数据通过 `dicts` Go 包内嵌，macOS、Windows 安装包不再复制独立的 `dicts/` 目录。元数据 `dicts/metadata/hanzi.tsv` 同步内嵌，加载为不可变快照中的单字等级映射。普通候选先执行原有排序及个人词频排序，再按精确/补全分组稳定重排单字的规范等级，词语位置不变；内嵌资源不可变，修改后需重新构建；用户文件参与加载前后的变更检查，手动重新加载生效。外部词库平铺于 `dicts/external/bundle/`，只嵌入外部查询程序，不参与默认加载；测试可注入文件系统夹具；`testdicts` 构建标签仅用于进程集成测试，省略生产内嵌词库。服务在内存中共享不可变词库快照；源文件按编码排序，前缀查询从二分定位开始。模式、编码、候选选择、标点和临时造词保存在独立会话中。
+常驻词库源文件为项目中的 `dicts/internal/**/*.txt`（`pinyin*.txt` 为拼音，其余为五笔），并读取 `dicts/internal/words/*.tsv` 的词条、拼音和频序；词语按内部单字最长可用编码生成五笔码，带调拼音转换为查询码，频序倒数作为默认权重，个人词频优先，再合并用户目录的可选 `wubi.txt`、`pinyin.txt` 和 `manual.txt`。内部词库和元数据通过 `dicts` Go 包内嵌，macOS、Windows 安装包不再复制独立的 `dicts/` 目录。元数据 `dicts/metadata/hanzi.tsv` 同步内嵌，加载为不可变快照中的单字等级映射。普通候选先执行原有排序及个人词频排序，再按精确/补全分组稳定重排单字的规范等级，词语位置不变；内嵌资源不可变，修改后需重新构建；用户文件参与加载前后的变更检查，手动重新加载生效。外部词库保存在用户 `dicts/` 和 `external/`，由查询程序读取，不参与默认加载；测试可注入文件系统夹具；`testdicts` 构建标签仅用于进程集成测试，省略生产内嵌词库。服务在内存中共享不可变词库快照；源文件按编码排序，前缀查询从二分定位开始。模式、编码、候选选择、标点和临时造词保存在独立会话中。
 
 原始词库支持 UTF-8、Tab 分列和可选权重。五笔源编码可大写，权重可带百分号；用户手工拼音统一为小写音节。排除规则在拼音加载与自动补词前应用。不监听或定时扫描文件变化；手动编辑词库、词频或设置后，点击菜单“重新加载词库”构建并发布快照；输入法内部收词、排除词条会立即请求更新；失败保留旧快照，较旧的构建结果不能覆盖新修改。
 
@@ -142,7 +140,7 @@ TaosuQuery pinyin [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECT
 TaosuQuery unicode QUERY
 ```
 
-外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描内嵌、资源目录及用户 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 子命令按拼音查询，支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
+外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描用户 `dicts/` 及 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 子命令按拼音查询，支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
 
 核心异步启动查询进程，过滤已收录、已保存和已排除词；原生客户端只收到当前页。选中后由核心合并单字读音，按索引生成组合，确认后保存并触发后台重载。取消、改码或离开会话时终止子进程并丢弃旧结果。
 
@@ -154,8 +152,21 @@ TaosuQuery unicode QUERY
 
 ## 分发与来源声明
 
+### 自动发布
+
+推送严格符合 `vx.y.z` 的版本标签后，`.github/workflows/release.yml` 自动构建 macOS ARM64 和 Windows x64，全部测试与打包成功后创建 GitHub Release，上传两个 ZIP。例如：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+发布流程不下载、不打包外部查询词库；它们在应用首次启动后下载到用户目录，并在后台每周检查更新。macOS 构建会将 tag 版本写入应用版本并重新临时签名；Windows 运行原生测试及包内 smoke 检查。重跑同一 tag 会更新已有 Release 的同名附件。流程使用内置 `GITHUB_TOKEN`，仅发布作业具有 `contents: write` 权限，无需配置额外密钥。
+
+### 签名与许可
+
 macOS 面向其他用户分发时，需要另行处理 Developer ID 签名和公证；本地临时签名用于开发安装。Windows 测试包的兼容性状态及尚未验收的内容见 [Windows 说明](../windows/README.md)与[验证清单](../windows/VERIFICATION.md)。
 
 源码中只维护[精简来源清单](../licenses/sources.json)，记录第三方来源、许可地址和摘要。完整许可缓存于忽略提交的 `build/license-cache/`。首次构建若无缓存需要联网获取；后续可复用缓存，摘要不符时停止生成并要求核对来源。
 
-构建脚本使用 `scripts/build-third-party-notices.py` 合并来源、完整许可及下载词库的署名说明，生成单个 `ThirdPartyNotices.txt`：macOS 位于应用的 `Contents/Resources/`，Windows 位于包根目录。安装目录不再附带独立的 `licenses/` 文件夹。修改下载或分发内容时需同步核对清单与声明。
+构建脚本使用 `scripts/build-third-party-notices.py` 合并应用内嵌资源的来源和完整许可，生成单个 `ThirdPartyNotices.txt`：macOS 位于应用的 `Contents/Resources/`，Windows 位于包根目录。安装目录不再附带独立的 `licenses/` 文件夹，也不附带外部词库。外部词库在下载时单独保存来源和许可。修改下载或分发内容时需同步核对清单与声明。

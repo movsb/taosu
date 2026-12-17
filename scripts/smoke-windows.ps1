@@ -8,7 +8,9 @@ if ($manifest.architecture -ine $architecture) { throw '请使用与 Windows 系
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('taosu-smoke-' + [Guid]::NewGuid().ToString('N'))
 $oldConsoleEncoding = [Console]::OutputEncoding
 $oldPipelineEncoding = $OutputEncoding
+$oldDictUpdates = $env:TAOSU_DISABLE_DICT_UPDATES
 try {
+	$env:TAOSU_DISABLE_DICT_UPDATES = '1'
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 	$OutputEncoding = [Text.UTF8Encoding]::new($false)
 	foreach ($test in @('taosu_host_tests.exe', 'taosu_tsf_dll_tests.exe', 'taosu_language_bar_tests.exe')) {
@@ -46,6 +48,7 @@ try {
 	Write-Host '通过：DLL 加载/卸载、语言栏接口、C++/Go 服务工作流、真实 Unicode 查询及核心提交。'
 	Write-Host '本测试没有注册输入法；实际应用输入还需单独验证。'
 } finally {
+	$env:TAOSU_DISABLE_DICT_UPDATES = $oldDictUpdates
 	if (Test-Path $temporary) {
 		Get-ChildItem -Recurse -Path $temporary -Filter 'core.json' | ForEach-Object {
 			& (Join-Path $package 'taosu_core_client_tests.exe') --shutdown $_.FullName

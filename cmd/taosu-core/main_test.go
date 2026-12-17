@@ -58,7 +58,7 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 			args = append(args, "--activate")
 		}
 		cmd := exec.Command(program.Executable, args...)
-		cmd.Env = append(os.Environ(), "TAOSU_TEST_CORE_PROCESS=1")
+		cmd.Env = append(os.Environ(), "TAOSU_TEST_CORE_PROCESS=1", "TAOSU_DISABLE_DICT_UPDATES=1")
 		return cmd
 	}
 	readEndpoint := func() (coreservice.Endpoint, error) {

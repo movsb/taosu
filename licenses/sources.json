@@ -19,28 +19,21 @@
 			"name": "rime-pinyin-simp",
 			"url": "https://github.com/rime/rime-pinyin-simp",
 			"license": "apache-2.0",
-			"include_if": "dicts/external/bundle/pinyin_simp.txt",
-			"notice": "上游词库源自 Android Open Source Project 的 PinyinIME。修改：提取词条与拼音、去除权重及重复行。"
+			"notice": "上游词库源自 Android Open Source Project 的 PinyinIME。修改：提取词条与拼音、去除权重及重复行。",
+			"download_only": true
 		},
 		{
 			"name": "rime-ice",
 			"url": "https://github.com/iDvel/rime-ice",
 			"license": "gpl-3.0",
-			"include_if": [
-				"dicts/external/bundle/41448.txt",
-				"dicts/external/bundle/8105.txt",
-				"dicts/external/bundle/base.txt",
-				"dicts/external/bundle/ext.txt",
-				"dicts/external/bundle/others.txt",
-				"dicts/external/bundle/tencent.txt"
-			],
-			"notice": "雾凇拼音词库。修改：仅保留词条和可选拼音，移除编码、权重及重复行。"
+			"notice": "雾凇拼音词库。修改：仅保留词条和可选拼音，移除编码、权重及重复行。",
+			"download_only": true
 		},
 		{
 			"name": "rime-wubi86-jidian",
 			"url": "https://github.com/KyleBing/rime-wubi86-jidian",
-			"include_if": "dicts/external/bundle/wubi86_jidian.txt",
-			"notice": "极点五笔词库；未在现有来源资料中确认独立许可。修改：移除五笔编码及权重，仅保留词条，按内部单字全码重新生成编码。"
+			"notice": "极点五笔词库；未在现有来源资料中确认独立许可。修改：移除五笔编码及权重，仅保留词条，按内部单字全码重新生成编码。",
+			"download_only": true
 		},
 		{
 			"name": "Unicode 18.0 / CLDR 49",
