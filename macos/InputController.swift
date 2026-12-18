@@ -356,6 +356,8 @@ class TaosuInputController: IMKInputController {
             .font: NSFont.systemFont(ofSize: 13),
             .foregroundColor: CandidateColors.primary,
         ]), client: client)
+		// Progress belongs to the running query, not the transient hint timeout.
+		if engine.view.busy && message == engine.view.notice { return }
         let dismissal = DispatchWorkItem { [weak self] in
             guard let self else { return }
 			self.hintDismissal = nil
