@@ -171,7 +171,7 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 }
 
 func TestCalculationIncompleteInputAtEnd(t *testing.T) {
-	for _, expression := range []string{"1+", "sqrt(4", "pow(2,", "(1+2", "sqrt(", "pow(2,3 ", "1+ ", "0x", "1e"} {
+	for _, expression := range []string{"s", "si", "sin", "sin ", "sq", "sqrt", "pow", "cos", "deg", "rad", "1+sin", "1+", "sqrt(4", "pow(2,", "(1+2", "sqrt(", "pow(2,3 ", "1+ ", "0x", "1e"} {
 		t.Run(expression, func(t *testing.T) {
 			s := NewSession(nil, nil, nil)
 			defer s.Close()
@@ -189,12 +189,41 @@ func TestCalculationIncompleteInputAtEnd(t *testing.T) {
 			}
 		})
 	}
-	for _, expression := range []string{"1/0", "sqrt(-1)", "1 2", "1+)", "pow(1)", "unknown"} {
+	for _, expression := range []string{"sinx", "sin+1", "(sin)", "1/0+sin", "1/0", "sqrt(-1)", "1 2", "1+)", "pow(1)", "unknown"} {
 		s := NewSession(nil, nil, nil)
 		sessionText(s, "zc"+expression)
 		if s.View().Notice == "" {
 			t.Fatalf("real error hidden for %q", expression)
 		}
 		s.Close()
+	}
+}
+
+func TestCalculationFunctionNameInput(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zc1+2")
+	if len(s.View().Rows) == 0 {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Backspace})
+	for _, c := range "sin" {
+		s.Handle(Event{Key: Text, Text: string(c)})
+		if s.View().Notice != "" || len(s.View().Rows) != 0 {
+			t.Fatal("function name input showed an error or stale result", s.View())
+		}
+	}
+	sessionText(s, "(0)")
+	if s.View().Notice != "" || len(s.View().Rows) == 0 || s.View().Rows[0].Text != "1" {
+		t.Fatal(s.View())
+	}
+}
+
+func TestCalculationFunctionCallHint(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zcsin*3")
+	if s.View().Notice != "sin 后需要括号，例如 sin(3)" || len(s.View().Rows) != 0 {
+		t.Fatal(s.View())
 	}
 }

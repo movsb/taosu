@@ -117,6 +117,9 @@ func TestIncompleteSyntax(t *testing.T) {
 		expression string
 		incomplete bool
 	}{
+		{"sin", true}, {"sin ", true}, {"s", true}, {"si", true}, {"sqrt", true},
+		{"pow", true}, {"cos", true}, {"rad", true}, {"deg", true}, {"1+sin", true},
+		{"sin+1", false}, {"(sin)", false}, {"sinx", false},
 		{"1+", true}, {"sqrt(4", true}, {"pow(2,", true}, {"(1+2", true},
 		{"sqrt(4\n", true}, {"0x", true}, {"1e", true},
 		{"1 2", false}, {"1+)", false}, {"1/0", false}, {"sqrt(-1)", false},
@@ -125,6 +128,20 @@ func TestIncompleteSyntax(t *testing.T) {
 		_, err := Evaluate(test.expression)
 		if IsIncomplete(err) != test.incomplete {
 			t.Fatalf("%q: %v", test.expression, err)
+		}
+	}
+}
+
+func TestFunctionCallHints(t *testing.T) {
+	for _, test := range []struct{ expression, want string }{
+		{"sin*3", "sin 后需要括号，例如 sin(3)"},
+		{"cos+1", "cos 后需要括号，例如 cos(3)"},
+		{"pow*3", "pow 后需要括号，例如 pow(2, 3)"},
+		{"s*3", "请补全函数名 s，并添加括号"},
+	} {
+		_, err := Evaluate(test.expression)
+		if err == nil || err.Error() != test.want || IsIncomplete(err) {
+			t.Fatalf("%q: got %v, want %q", test.expression, err, test.want)
 		}
 	}
 }

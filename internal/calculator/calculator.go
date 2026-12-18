@@ -41,7 +41,7 @@ type syntaxError struct {
 }
 
 func (e *syntaxError) Error() string {
-	return fmt.Sprintf("表达式不完整或语法错误：%v", e.cause)
+	return e.cause.Error()
 }
 func (e *syntaxError) Unwrap() error { return e.cause }
 
@@ -70,9 +70,9 @@ func Evaluate(expression string) (Result, error) {
 				}
 			}
 		}
-		return Result{}, &syntaxError{cause: err, incomplete: incomplete}
+		return Result{}, &syntaxError{cause: fmt.Errorf("错误：%w", err), incomplete: incomplete}
 	}
-	e := evaluator{}
+	e := evaluator{end: token.Pos(len(strings.TrimRight(expression, " \t\r\n")) + 1)}
 	value, err := e.evaluate(node, 0)
 	if err != nil {
 		return Result{}, err
@@ -110,6 +110,7 @@ func baseString(value *big.Int, base int, prefix string) string {
 }
 
 type evaluator struct {
+	end         token.Pos
 	approximate bool
 }
 
@@ -127,6 +128,19 @@ func (e *evaluator) evaluate(node ast.Expr, depth int) (*big.Rat, error) {
 		case "e":
 			constant = math.E
 		default:
+			for name, count := range builtinFunctions {
+				if strings.HasPrefix(name, n.Name) {
+					cause := fmt.Errorf("请补全函数名 %s，并添加括号", n.Name)
+					if name == n.Name {
+						example := name + "(3)"
+						if count == 2 {
+							example = name + "(2, 3)"
+						}
+						cause = fmt.Errorf("%s 后需要括号，例如 %s", name, example)
+					}
+					return nil, &syntaxError{cause: cause, incomplete: n.End() == e.end}
+				}
+			}
 			return nil, fmt.Errorf("未知常量：%s", n.Name)
 		}
 		e.approximate = true
@@ -250,17 +264,22 @@ func binary(op token.Token, x, y *big.Rat) (*big.Rat, error) {
 	return value.SetInt(integer), nil
 }
 
+var builtinFunctions = map[string]int{
+	"sqrt": 1,
+	"pow":  2,
+	"sin":  1,
+	"cos":  1,
+	"deg":  1,
+	"rad":  1,
+}
+
 func (e *evaluator) call(call *ast.CallExpr, depth int) (*big.Rat, error) {
 	name, ok := call.Fun.(*ast.Ident)
 	if !ok || call.Ellipsis.IsValid() {
 		return nil, fmt.Errorf("只支持直接调用 sqrt、pow、sin、cos、deg、rad")
 	}
-	count := 1
-	switch name.Name {
-	case "sqrt", "sin", "cos", "deg", "rad":
-	case "pow":
-		count = 2
-	default:
+	count, known := builtinFunctions[name.Name]
+	if !known {
 		return nil, fmt.Errorf("未知函数：%s", name.Name)
 	}
 	if len(call.Args) != count {
