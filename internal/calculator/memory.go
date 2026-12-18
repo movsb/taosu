@@ -17,6 +17,8 @@ type Memory struct {
 	mu      sync.RWMutex
 	answer  *answer
 	history []string
+	draft   string
+	cursor  int
 }
 
 // Evaluate previews an expression against the last confirmed answer.
@@ -56,4 +58,18 @@ func (m *Memory) History() []string {
 		result[len(result)-1-i] = expression
 	}
 	return result
+}
+
+// SaveDraft preserves the private editor without confirming a result.
+func (m *Memory) SaveDraft(expression string, cursor int) {
+	m.mu.Lock()
+	m.draft, m.cursor = expression, cursor
+	m.mu.Unlock()
+}
+
+// Draft returns the last unfinished expression and its cursor position.
+func (m *Memory) Draft() (string, int) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.draft, m.cursor
 }

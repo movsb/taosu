@@ -77,6 +77,7 @@ func (s *Session) handleCalculation(event Event) Result {
 		}
 		text := s.choices[s.selected].Text
 		s.answers.Store(state.expression, state.result)
+		state.expression, state.cursor = "", 0
 		s.resetCollection()
 		return Result{Handled: true, Commit: text}
 	case Left:

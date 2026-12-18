@@ -134,8 +134,8 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 			t.Fatal(result, s.View())
 		}
 		sessionText(s, "zc")
-		if s.View().Composition != "zc │" || len(s.View().Rows) != 0 {
-			t.Fatal("draft or result leaked into a new calculation", s.View())
+		if s.View().Composition != "zc 123│" || len(s.View().Rows) != 3 {
+			t.Fatal("draft was not restored", s.View())
 		}
 		s.Close()
 	}
@@ -260,6 +260,7 @@ func TestCalculationControlBoundaries(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc")
 	s.Handle(home)
 	s.Handle(end)
@@ -376,6 +377,7 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc1/3")
 	s.Handle(Event{Key: Enter})
 	sessionText(s, "zcans*3")
@@ -383,11 +385,13 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zcans")
 	if len(s.View().Rows) != 2 || s.View().Rows[1].Text != "1/3" {
 		t.Fatal("preview replaced answer", s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc255")
 	s.Handle(Event{Key: Down})
 	if s.Handle(Event{Key: Enter}).Commit != "0xff" {
@@ -403,6 +407,7 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 		switch exit {
 		case "escape":
 			s.Handle(Event{Key: Escape})
+			s.answers.SaveDraft("", 0)
 		case "deactivate":
 			s.Deactivate()
 		case "commit":
@@ -415,12 +420,15 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 				t.Fatal(s.View())
 			}
 			s.Handle(Event{Key: Escape})
+			s.answers.SaveDraft("", 0)
 		}
+		s.answers.SaveDraft("", 0)
 		sessionText(s, "zcans")
 		if s.View().Rows[0].Text != "256" {
 			t.Fatal(exit, s.View())
 		}
 		s.Handle(Event{Key: Escape})
+		s.answers.SaveDraft("", 0)
 	}
 }
 
@@ -448,7 +456,7 @@ func TestCalculationAnswerSharedRuntime(t *testing.T) {
 	first.Close()
 	third := NewSession(runtime, nil, nil)
 	defer third.Close()
-	sessionText(third, "zcans")
+	sessionText(third, "zc")
 	if third.View().Rows[0].Text != "7" {
 		t.Fatal("new context lost answer", third.View())
 	}
@@ -516,8 +524,10 @@ func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 	}
 	sessionText(s, "1/0")
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc123")
 	s.Deactivate()
+	s.answers.SaveDraft("", 0)
 	if len(s.answers.History()) != 0 {
 		t.Fatal(s.answers.History())
 	}
@@ -526,6 +536,7 @@ func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 	sessionText(s, "zc")
 	s.Handle(Event{Key: Down})
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	if s.Phase() != Calculation || s.calculation.history || s.View().Composition != "zc │" || len(s.View().Rows) != 0 {
 		t.Fatal(s.View())
 	}
@@ -535,6 +546,7 @@ func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc")
 	s.Handle(Event{Key: Down})
 	s.Handle(Event{Key: Enter})
@@ -542,6 +554,7 @@ func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
+	s.answers.SaveDraft("", 0)
 	sessionText(s, "zc255")
 	s.Handle(Event{Key: Down})
 	if s.calculation.history || !s.View().Rows[1].Selected {
@@ -578,5 +591,31 @@ func TestCalculationHistorySharedAndAns(t *testing.T) {
 	}
 	if second.Handle(Event{Key: Enter}).Commit != "12" {
 		t.Fatal(second.View())
+	}
+}
+
+func TestCalculationDraftRestored(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zc2")
+	s.Handle(Event{Key: Enter})
+	sessionText(s, "zcsin(")
+	s.Handle(Event{Key: Left})
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc")
+	if s.View().Composition != "zc sin│(" {
+		t.Fatal(s.View())
+	}
+	if history := s.answers.History(); len(history) != 1 || history[0] != "2" {
+		t.Fatal(history)
+	}
+	s.Handle(Event{Key: Text, Text: "\x05", Shortcut: true})
+	sessionText(s, "0)")
+	if s.Handle(Event{Key: Enter}).Commit != "0" {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "zc")
+	if s.View().Composition != "zc │" {
+		t.Fatal("confirmed draft was restored", s.View())
 	}
 }

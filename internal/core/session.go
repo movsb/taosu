@@ -127,6 +127,9 @@ func NewSession(runtime *Runtime, lookup Lookup, queries Queries) *Session {
 }
 func (s *Session) Phase() Phase { return s.phase }
 func (s *Session) resetCollection() {
+	if s.phase == Calculation {
+		s.answers.SaveDraft(s.calculation.expression, s.calculation.cursor)
+	}
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -346,6 +349,8 @@ func (s *Session) Handle(event Event) Result {
 			s.resetCollection()
 			e.Discard()
 			s.phase = Calculation
+			s.calculation.expression, s.calculation.cursor = s.answers.Draft()
+			s.updateCalculation()
 			return Result{Handled: true}
 		}
 		if event.Text == "?" && (e.Code() == "u" || e.Code() == "U") {
