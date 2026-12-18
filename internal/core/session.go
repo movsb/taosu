@@ -223,6 +223,10 @@ func (s *Session) View() SessionView {
 		if s.calculation.incomplete && s.calculation.cursor == len(s.calculation.expression) {
 			v.Notice = ""
 		}
+		if s.calculation.history {
+			v.Composition = "zc"
+			v.Notice = ""
+		}
 	}
 	v.Page, v.Total = selected/PageSize, total
 	for i := v.Page * PageSize; i < total && i < (v.Page+1)*PageSize; i++ {

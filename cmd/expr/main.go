@@ -28,7 +28,7 @@ func printResult(expression string, output io.Writer, memory *calculator.Memory)
 		fmt.Fprintln(output, result.Hex)
 		fmt.Fprintln(output, result.Binary)
 	}
-	memory.Store(result)
+	memory.Store(expression, result)
 	return nil
 }
 

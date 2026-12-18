@@ -11,11 +11,12 @@ type answer struct {
 	approximate bool
 }
 
-// Memory holds the last confirmed answer. Its zero value is ready for use.
+// Memory holds the last confirmed answer and up to ten confirmed expressions. Its zero value is ready for use.
 // It is safe to share across input sessions and is kept only in memory.
 type Memory struct {
-	mu     sync.RWMutex
-	answer *answer
+	mu      sync.RWMutex
+	answer  *answer
+	history []string
 }
 
 // Evaluate previews an expression against the last confirmed answer.
@@ -27,13 +28,32 @@ func (m *Memory) Evaluate(expression string) (Result, error) {
 	return evaluate(expression, previous)
 }
 
-// Store remembers the numeric value of a successful result, preserving precision.
+// Store remembers a confirmed expression and its numeric value, preserving precision.
 // A zero Result has no value and leaves the previous answer unchanged.
-func (m *Memory) Store(result Result) {
+func (m *Memory) Store(expression string, result Result) {
 	if result.answer == nil {
 		return
 	}
 	m.mu.Lock()
 	m.answer = result.answer
+	if expression != "" && len(expression) <= MaxInput {
+		if len(m.history) == 10 {
+			copy(m.history, m.history[1:])
+			m.history[9] = expression
+		} else {
+			m.history = append(m.history, expression)
+		}
+	}
 	m.mu.Unlock()
+}
+
+// History returns a snapshot of the most recent ten expressions, newest first.
+func (m *Memory) History() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	result := make([]string, len(m.history))
+	for i, expression := range m.history {
+		result[len(result)-1-i] = expression
+	}
+	return result
 }

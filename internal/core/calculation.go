@@ -12,6 +12,7 @@ type calculationState struct {
 	error      string
 	incomplete bool
 	result     calculator.Result
+	history    bool
 }
 
 // Calculator editing shortcuts use their ASCII control characters in text events.
@@ -28,6 +29,25 @@ func calculationControlKey(event Event) bool {
 
 func (s *Session) handleCalculation(event Event) Result {
 	state := &s.calculation
+	if state.history {
+		switch event.Key {
+		case Up, Down:
+			s.navigate(event, len(s.choices))
+			return Result{Handled: true}
+		case Enter:
+			if len(s.choices) == 0 {
+				return Result{Handled: true, Beep: true}
+			}
+			state.expression = s.choices[s.selected].Text
+			state.cursor = len(state.expression)
+			s.updateCalculation()
+			return Result{Handled: true}
+		case Escape:
+			s.updateCalculation()
+			return Result{Handled: true}
+		}
+		s.updateCalculation()
+	}
 	if calculationControlKey(event) {
 		switch event.Text {
 		case "\x02":
@@ -56,7 +76,7 @@ func (s *Session) handleCalculation(event Event) Result {
 			return Result{Handled: true, Beep: true}
 		}
 		text := s.choices[s.selected].Text
-		s.answers.Store(state.result)
+		s.answers.Store(state.expression, state.result)
 		s.resetCollection()
 		return Result{Handled: true, Commit: text}
 	case Left:
@@ -70,7 +90,11 @@ func (s *Session) handleCalculation(event Event) Result {
 		}
 		return Result{Handled: true}
 	case Up, Down:
-		s.navigate(event, len(s.choices))
+		if event.Key == Down && strings.TrimSpace(state.expression) == "" {
+			s.showCalculationHistory()
+		} else {
+			s.navigate(event, len(s.choices))
+		}
 		return Result{Handled: true}
 	case Backspace:
 		if state.cursor == 0 {
@@ -103,6 +127,7 @@ func (s *Session) handleCalculation(event Event) Result {
 func (s *Session) updateCalculation() {
 	s.selected, s.choices, s.calculation.error = 0, nil, ""
 	s.calculation.incomplete = false
+	s.calculation.history = false
 	s.calculation.result = calculator.Result{}
 	if strings.TrimSpace(s.calculation.expression) == "" {
 		return
@@ -114,15 +139,28 @@ func (s *Session) updateCalculation() {
 		return
 	}
 	s.calculation.result = result
-	hint := "十进制"
+	hint := ""
 	if result.Approximate {
 		hint = "≈ 近似值"
 	}
 	s.choices = append(s.choices, Candidate{Text: result.Decimal, Hint: hint})
 	if result.Hex != "" {
-		s.choices = append(s.choices, Candidate{Text: result.Hex, Hint: "十六进制"}, Candidate{Text: result.Binary, Hint: "二进制"})
+		s.choices = append(s.choices, Candidate{Text: result.Hex}, Candidate{Text: result.Binary})
 	}
 	if strings.Contains(result.Fraction, "/") {
 		s.choices = append(s.choices, Candidate{Text: result.Fraction, Hint: "精确分数"})
 	}
+}
+
+func (s *Session) showCalculationHistory() {
+	history := s.answers.History()
+	if len(history) == 0 {
+		s.calculation.error = "暂无记录"
+		return
+	}
+	s.selected, s.choices = 0, nil
+	for _, expression := range history {
+		s.choices = append(s.choices, Candidate{Text: expression})
+	}
+	s.calculation.history = true
 }

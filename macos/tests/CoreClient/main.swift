@@ -68,6 +68,14 @@ check(try client.request(.handle, session: first, event: CoreEvent(key: .enter))
 let answer = try type("zcans*2", session: second)
 check(answer.view?.rows.first?.text == "32", "ans is shared between input contexts")
 check(try client.request(.handle, session: second, event: CoreEvent(key: .enter)).commit == "32", "ans continuation commit")
+let beforeHistory = try type("zc", session: first)
+check(beforeHistory.view?.rows.isEmpty == true, "history waits for Down")
+let history = try client.request(.handle, session: first, event: CoreEvent(key: .down))
+check(history.view?.rows.first?.text == "ans*2" && history.view?.composition == "zc", "history list is newest first")
+_ = try client.request(.handle, session: first, event: CoreEvent(key: .down))
+let recalled = try client.request(.handle, session: first, event: CoreEvent(key: .enter))
+check(recalled.commit.isEmpty && recalled.view?.composition == "zc pow(2, 4)│" && recalled.view?.rows.first?.text == "16", "history Enter recalls without committing")
+check(try client.request(.handle, session: first, event: CoreEvent(key: .enter)).commit == "16", "recalled expression commit")
 var durations: [Double] = []
 for _ in 0..<100 {
 	let start = ProcessInfo.processInfo.systemUptime

@@ -68,6 +68,11 @@ int client_main(int argc, char **argv) {
 		first.handle({Key::Down}); CHECK(first.handle({Key::Enter}).commit == u"0x10");
 		type(second, "zcans*2");
 		CHECK(second.view().rows[0].text == u"32" && second.handle({Key::Enter}).commit == u"32");
+		type(first, "zc"); CHECK(first.view().rows.empty());
+		first.handle({Key::Down}); CHECK(first.view().rows[0].text == u"ans*2");
+		first.handle({Key::Down}); CHECK(first.handle({Key::Enter}).commit.empty());
+		CHECK(first.view().composition == u"zc pow(2, 4)│" && first.view().rows[0].text == u"16");
+		CHECK(first.handle({Key::Enter}).commit == u"16");
 		type(first, "zc12+3");
 		CHECK(first.wants_event({Key::Text, '\x02', true}) && first.wants_event({Key::Text, '\x06', true}));
 		first.handle({Key::Text, '\x02', true}); CHECK(first.view().composition == u"zc 12+│3");

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -378,7 +379,7 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 	sessionText(s, "zc1/3")
 	s.Handle(Event{Key: Enter})
 	sessionText(s, "zcans*3")
-	if s.View().Rows[0].Text != "1" || s.View().Rows[0].Hint != "十进制" {
+	if s.View().Rows[0].Text != "1" || s.View().Rows[0].Hint != "" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
@@ -450,5 +451,132 @@ func TestCalculationAnswerSharedRuntime(t *testing.T) {
 	sessionText(third, "zcans")
 	if third.View().Rows[0].Text != "7" {
 		t.Fatal("new context lost answer", third.View())
+	}
+}
+
+func TestCalculationHistoryList(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	for i := 1; i <= 12; i++ {
+		sessionText(s, "zc"+strconv.Itoa(i))
+		s.Handle(Event{Key: Enter})
+	}
+	sessionText(s, "zc")
+	if len(s.View().Rows) != 0 {
+		t.Fatal("history opened without Down", s.View())
+	}
+	if !s.Handle(Event{Key: Down}).Handled || !s.calculation.history {
+		t.Fatal(s.View())
+	}
+	v := s.View()
+	if v.Total != 10 || v.Page != 0 || len(v.Rows) != 5 || v.Rows[0].Text != "12" || v.Rows[0].Hint != "" || !v.Rows[0].Selected || v.Composition != "zc" {
+		t.Fatal(v)
+	}
+	s.Handle(Event{Key: Up})
+	if s.selected != 0 {
+		t.Fatal(s.View())
+	}
+	for i := 0; i < 5; i++ {
+		s.Handle(Event{Key: Down})
+	}
+	if s.View().Page != 1 || len(s.View().Rows) != 5 || s.View().Rows[0].Text != "7" || !s.View().Rows[0].Selected || s.View().Composition != "zc" {
+		t.Fatal(s.View())
+	}
+	for i := 0; i < 20; i++ {
+		s.Handle(Event{Key: Down})
+	}
+	if s.selected != 9 || s.choices[s.selected].Text != "3" {
+		t.Fatal(s.View())
+	}
+	result := s.Handle(Event{Key: Enter})
+	if result.Commit != "" || s.calculation.history || s.View().Composition != "zc 3│" || s.View().Rows[0].Text != "3" {
+		t.Fatal(result, s.View())
+	}
+	if s.answers.History()[0] != "12" {
+		t.Fatal("recall changed history")
+	}
+	answer, err := s.answers.Evaluate("ans")
+	if err != nil || answer.Decimal != "12" {
+		t.Fatal("recall changed ans", answer, err)
+	}
+	s.Handle(Event{Key: Backspace})
+	sessionText(s, "4")
+	if s.Handle(Event{Key: Enter}).Commit != "4" || s.answers.History()[0] != "4" {
+		t.Fatal(s.View())
+	}
+}
+
+func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zc")
+	s.Handle(Event{Key: Down})
+	if s.calculation.history || s.View().Notice != "暂无记录" {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "1/0")
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc123")
+	s.Deactivate()
+	if len(s.answers.History()) != 0 {
+		t.Fatal(s.answers.History())
+	}
+	sessionText(s, "zcpow(2, 3)")
+	s.Handle(Event{Key: Enter})
+	sessionText(s, "zc")
+	s.Handle(Event{Key: Down})
+	s.Handle(Event{Key: Escape})
+	if s.Phase() != Calculation || s.calculation.history || s.View().Composition != "zc │" || len(s.View().Rows) != 0 {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Down})
+	sessionText(s, "9")
+	if s.calculation.history || s.View().Composition != "zc 9│" || s.View().Rows[0].Text != "9" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc")
+	s.Handle(Event{Key: Down})
+	s.Handle(Event{Key: Enter})
+	if s.View().Composition != "zc pow(2, 3)│" || s.View().Rows[0].Text != "8" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc255")
+	s.Handle(Event{Key: Down})
+	if s.calculation.history || !s.View().Rows[1].Selected {
+		t.Fatal("result selection was replaced by history", s.View())
+	}
+	if s.Handle(Event{Key: Enter}).Commit != "0xff" || s.answers.History()[0] != "255" {
+		t.Fatal(s.View())
+	}
+}
+
+func TestCalculationHistorySharedAndAns(t *testing.T) {
+	runtime := testRuntime(t)
+	first, second := NewSession(runtime, nil, nil), NewSession(runtime, nil, nil)
+	defer first.Close()
+	defer second.Close()
+	sessionText(first, "zc5")
+	first.Handle(Event{Key: Enter})
+	sessionText(first, "zcans+2")
+	first.Handle(Event{Key: Enter})
+	sessionText(second, "zc")
+	second.Handle(Event{Key: Down})
+	if second.View().Rows[0].Text != "ans+2" {
+		t.Fatal(second.View())
+	}
+	// New commits in another context do not reorder an already displayed list.
+	sessionText(first, "zc10")
+	first.Handle(Event{Key: Enter})
+	if second.View().Rows[0].Text != "ans+2" {
+		t.Fatal(second.View())
+	}
+	second.Handle(Event{Key: Enter})
+	if second.View().Rows[0].Text != "12" {
+		t.Fatal("history must evaluate with current ans", second.View())
+	}
+	if second.Handle(Event{Key: Enter}).Commit != "12" {
+		t.Fatal(second.View())
 	}
 }
