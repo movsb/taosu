@@ -18,7 +18,8 @@ struct CandidateView {
 	bool busy = false;
 	bool deletion_allowed = false;
 	bool editing_phrase = false;
-	bool shows_header() const { return editing_phrase || !phrase.empty(); }
+	bool calculating = false;
+	bool shows_header() const { return calculating || editing_phrase || !phrase.empty(); }
 	bool has_content() const {
 		return shows_header() || !rows.empty() || !notice.empty();
 	}

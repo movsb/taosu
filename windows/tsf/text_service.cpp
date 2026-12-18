@@ -134,6 +134,15 @@ Event translate(WPARAM key, LPARAM flags) {
 	case VK_DOWN:
 		event.key = Key::Down;
 		break;
+	case VK_LEFT:
+		event.key = Key::Left;
+		break;
+	case VK_RIGHT:
+		event.key = Key::Right;
+		break;
+	case VK_DELETE:
+		event.key = Key::Delete;
+		break;
 	case VK_TAB:
 		event.key = (GetKeyState(VK_SHIFT) & 0x8000) ? Key::Other : Key::Tab;
 		break;

@@ -26,6 +26,9 @@ const (
 	Down
 	LeftShift
 	RightShift
+	Left
+	Right
+	Delete
 )
 
 const PageSize = 5

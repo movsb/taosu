@@ -17,6 +17,7 @@ const (
 	UnicodeSearch
 	ExternalWords
 	ExternalReading
+	Calculation
 )
 
 type SessionView struct {
@@ -94,6 +95,7 @@ type Session struct {
 	queries                      Queries
 	phase                        Phase
 	phrase, notice, unicodeQuery string
+	calculation                  calculationState
 	selected                     int
 	readings                     readingOptions
 	choices                      []Candidate
@@ -127,6 +129,7 @@ func (s *Session) resetCollection() {
 	}
 	s.generation++
 	s.pending = false
+	s.calculation = calculationState{}
 	s.phase, s.phrase, s.unicodeQuery = Normal, "", ""
 	s.choices, s.extraReadings, s.readings, s.selected = nil, nil, readingOptions{}, 0
 }
@@ -203,11 +206,19 @@ func (s *Session) View() SessionView {
 	switch s.phase {
 	case ChoosingReading, ExternalReading:
 		selected, total = s.selected, s.readings.count
-	case UnicodeSearch, ExternalWords:
+	case UnicodeSearch, ExternalWords, Calculation:
 		selected, total = s.selected, len(s.choices)
 	}
 	if s.phase == UnicodeSearch {
 		v.Composition, v.MarkedText = "u?"+s.unicodeQuery, "u?"+s.unicodeQuery
+	}
+	if s.phase == Calculation {
+		v.Composition = "zc " + s.calculation.expression[:s.calculation.cursor] + "│" + s.calculation.expression[s.calculation.cursor:]
+		v.MarkedText = "\u200b"
+		v.Notice = s.calculation.error
+		if s.calculation.incomplete && s.calculation.cursor == len(s.calculation.expression) {
+			v.Notice = ""
+		}
 	}
 	v.Page, v.Total = selected/PageSize, total
 	for i := v.Page * PageSize; i < total && i < (v.Page+1)*PageSize; i++ {
@@ -215,7 +226,7 @@ func (s *Session) View() SessionView {
 		switch s.phase {
 		case ChoosingReading, ExternalReading:
 			text = s.readings.at(i)
-		case UnicodeSearch, ExternalWords:
+		case UnicodeSearch, ExternalWords, Calculation:
 			text, hint = s.choices[i].Text, s.choices[i].Hint
 		default:
 			text, hint = e.Candidates()[i].Text, e.Candidates()[i].Hint
@@ -316,8 +327,16 @@ func (s *Session) Handle(event Event) Result {
 		return s.handleEditing(event)
 	case UnicodeSearch, ExternalWords:
 		return s.handleQuery(event)
+	case Calculation:
+		return s.handleCalculation(event)
 	}
 	if !event.Shortcut && !event.CapsLock && event.Key == Text {
+		if e.Mode() != English && e.Code() == "z" && event.Text == "c" {
+			s.resetCollection()
+			e.Discard()
+			s.phase = Calculation
+			return Result{Handled: true}
+		}
 		if event.Text == "?" && (e.Code() == "u" || e.Code() == "U") {
 			e.Discard()
 			s.phase = UnicodeSearch

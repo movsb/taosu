@@ -20,7 +20,7 @@
 #endif
 namespace taosu {
 namespace {
-constexpr uint32_t version = 2, max_frame = 1024 * 1024;
+constexpr uint32_t version = 3, max_frame = 1024 * 1024;
 using Clock = std::chrono::steady_clock;
 #ifdef _WIN32
 using Socket = SOCKET;
@@ -113,7 +113,8 @@ CoreResponse decode(const std::string &data, uint64_t sequence) {
 		view.editing_phrase = d.boolean(); view.deletion_allowed = d.boolean();
 		r.phase = static_cast<uint8_t>(d.number(1));
 		auto persistent = d.number(1), previous = d.number(1);
-		if (mode > 2 || r.phase > 5 || persistent > 2 || previous > 1) throw std::runtime_error("核心视图字段无效");
+		if (mode > 2 || r.phase > 6 || persistent > 2 || previous > 1) throw std::runtime_error("核心视图字段无效");
+		view.calculating = r.phase == 6;
 		r.mode = {static_cast<Mode>(persistent), static_cast<Mode>(previous)};
 		r.result.hint = view.notice;
 		r.view = std::move(view); r.view_bytes = data.substr(start, d.position - start);
@@ -149,7 +150,7 @@ struct CoreClient::State {
 CoreEndpoint CoreEndpoint::parse(const std::string &text) {
 	auto value = Json::parse(text);
 	const auto &o = value.object();
-	if (std::get<Json::Number>(o.at("version").value).text != "2") throw CoreProtocolError();
+	if (std::get<Json::Number>(o.at("version").value).text != "3") throw CoreProtocolError();
 	return {o.at("address").string(), o.at("token").string()};
 }
 CoreClient::CoreClient(const CoreEndpoint &endpoint) : state_(std::make_unique<State>()) {

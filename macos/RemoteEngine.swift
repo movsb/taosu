@@ -46,6 +46,9 @@ struct NativeKeyTracker {
 		case 51: normalized = .backspace
 		case 126: normalized = .up
 		case 125: normalized = .down
+		case 123: normalized = .left
+		case 124: normalized = .right
+		case 117: normalized = .delete
 		default: normalized = key.text.unicodeScalars.count == 1 ? .text : .other
 		}
 		return CoreEvent(key: normalized, text: normalized == .text ? key.text : "", shortcut: key.shortcut, capsLock: key.capsLock)
@@ -75,6 +78,8 @@ final class RemoteEngine {
 	var manualBuffer: String? { view.editingPhrase ? view.phrase : nil }
 	var pinyinMode: Bool { view.mode == 1 }
 	var usesPinyin: Bool { view.mode == 1 }
+	var calculating: Bool { view.phase == 6 }
+	var privateEditing: Bool { editingManualPhrase || calculating }
 	var searchingUnicode: Bool { view.phase == 3 }
 	var collectingPhrase: Bool { [2, 4, 5].contains(view.phase) }
 	var selectedIndex: Int { page * Self.pageSize + (view.rows.firstIndex(where: \.selected) ?? 0) }
@@ -98,7 +103,7 @@ final class RemoteEngine {
 		if !response.commit.isEmpty { effects.append(.insert(response.commit)) }
 		effects.append(.refresh)
 		if response.beep { effects.append(.beep) }
-		if includeHint && !view.notice.isEmpty { effects.append(.hint(view.notice)) }
+		if includeHint && !calculating && !view.notice.isEmpty { effects.append(.hint(view.notice)) }
 		return effects
 	}
 	private func failed(_ error: Error) -> [CoreEffect] {

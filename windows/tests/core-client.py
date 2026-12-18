@@ -40,13 +40,13 @@ def main():
 		mismatch_user = root / "mismatch-user"
 		(mismatch_user / "tmp").mkdir(parents=True)
 		endpoint_file = mismatch_user / "tmp/core.json"
-		endpoint_file.write_text(json.dumps({"version": 3, "address": "127.0.0.1:1", "token": "x" * 64}))
+		endpoint_file.write_text(json.dumps({"version": 4, "address": "127.0.0.1:1", "token": "x" * 64}))
 		subprocess.run([str(args.client.resolve()), "--mismatch", str(root / "missing-installation"), str(mismatch_user)], check=True, timeout=5)
 		with socket.socket() as listener:
 			listener.bind(("127.0.0.1", 0))
 			listener.listen()
 			listener.settimeout(5)
-			endpoint_file.write_text(json.dumps({"version": 2, "address": "127.0.0.1:" + str(listener.getsockname()[1]), "token": "x" * 64}))
+			endpoint_file.write_text(json.dumps({"version": 3, "address": "127.0.0.1:" + str(listener.getsockname()[1]), "token": "x" * 64}))
 			failures = []
 			def incompatible_reply():
 				try:
@@ -61,7 +61,7 @@ def main():
 							return data
 						read_exact(struct.unpack(">I", read_exact(4))[0])
 						# Only the stable response kind/version prefix is readable.
-						body = struct.pack(">BI", 2, 3)
+						body = struct.pack(">BI", 2, 4)
 						connection.sendall(struct.pack(">I", len(body)) + body)
 				except Exception as error:
 					failures.append(error)

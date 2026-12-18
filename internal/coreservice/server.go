@@ -222,7 +222,7 @@ func (s *Server) serveConnection(conn net.Conn) {
 	}
 }
 func validateEvent(event *wire.KeyEvent) error {
-	if event == nil || event.Key < wire.Other || event.Key > wire.RightShift {
+	if event == nil || event.Key < wire.Other || event.Key > wire.Delete {
 		return fmt.Errorf("无效按键")
 	}
 	if event.Key == wire.Text {
@@ -250,10 +250,17 @@ func sessionView(session *core.Session) *wire.View {
 type Client struct {
 	conn     net.Conn
 	sequence uint64
+	version  uint32
 	mu       sync.Mutex
 }
 
 func Connect(ctx context.Context, address, token string) (*Client, error) {
+	return connectVersion(ctx, address, token, wire.Version)
+}
+
+// connectVersion is used only to authenticate and shut down a previous core.
+// Version 2 and 3 share the authentication/shutdown frame layout.
+func connectVersion(ctx context.Context, address, token string, version uint32) (*Client, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
@@ -266,7 +273,7 @@ func Connect(ctx context.Context, address, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := &Client{conn: conn}
+	client := &Client{conn: conn, version: version}
 	_, err = client.Do(ctx, &wire.Request{Operation: wire.Authenticate, Token: token})
 	if err != nil {
 		conn.Close()
@@ -290,7 +297,7 @@ func (c *Client) Do(ctx context.Context, request *wire.Request) (*wire.Response,
 	defer stopCancel()
 	c.sequence++
 	message := *request
-	message.Version, message.Sequence = wire.Version, c.sequence
+	message.Version, message.Sequence = c.version, c.sequence
 	if err := wire.WriteFrame(c.conn, &message); err != nil {
 		c.conn.Close()
 		return nil, err
@@ -300,7 +307,7 @@ func (c *Client) Do(ctx context.Context, request *wire.Request) (*wire.Response,
 		c.conn.Close()
 		return nil, err
 	}
-	if response.Version != wire.Version || response.Sequence != message.Sequence {
+	if response.Version != c.version || response.Sequence != message.Sequence {
 		c.conn.Close()
 		return nil, fmt.Errorf("核心响应与请求不匹配")
 	}

@@ -31,6 +31,9 @@ func runKeyEventTests() {
 	check(shortcut?.shortcut == true, "native shortcut flag")
 	check(tracker.normalize(InputKey(text: "\t", code: 48, leftShiftDown: true))?.key == .other, "Shift Tab remains an editing key")
 	check(tracker.normalize(InputKey(text: "\t", code: 48))?.key == .tab, "unmodified Tab")
+	check(tracker.normalize(InputKey(code: 123))?.key == .left, "left arrow has a distinct core key")
+	check(tracker.normalize(InputKey(code: 124))?.key == .right, "right arrow has a distinct core key")
+	check(tracker.normalize(InputKey(code: 117))?.key == .delete, "forward delete has a distinct core key")
 	var releases = ManualKeyReleases()
 	for key: UInt16 in [46, 53, 123, 124, 125, 126] {
 		releases.record(key: key, handled: true, wasEditing: true, isEditing: false)

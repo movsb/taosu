@@ -53,6 +53,14 @@ int client_main(int argc, char **argv) {
 		CHECK(second.view().composition.empty());
 		CHECK(first.wants_event({Key::Space}));
 		CHECK(first.handle({Key::Space}).commit == u"你");
+		type(first, "zcpow(2, 3)");
+		CHECK(first.phase() == RemoteSession::Phase::Calculation && first.view().calculating);
+		CHECK(first.view().shows_header() && first.view().composition == u"zc pow(2, 3)│");
+		CHECK(first.document_composition().empty() && !first.view().deletion_allowed);
+		CHECK(first.view().rows[0].text == u"8" && first.wants_event({Key::Left}));
+		first.handle({Key::Left}); first.handle({Key::Backspace}); type(first, "4");
+		CHECK(first.view().composition == u"zc pow(2, 4│)" && first.view().rows[0].text == u"16");
+		first.handle({Key::Down}); CHECK(first.handle({Key::Enter}).commit == u"0x10");
 		type(first, "u+1F600"); CHECK(first.handle({Key::Enter}).commit == u"😀");
 		type(first, "p?ni3hao3"); CHECK(first.handle({Key::Enter}).commit == u"nǐhǎo");
 		first.restore_mode({Mode::English, Mode::Pinyin});

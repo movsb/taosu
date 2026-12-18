@@ -158,11 +158,11 @@ class TaosuInputController: IMKInputController {
         if event.type == .keyUp { return manualKeyReleases.consume(key: event.keyCode) }
         // Modifier notifications can follow the Shift release that shows the mode hint.
         if event.type == .keyDown { dismissQuoteHint() }
-        let wasEditing = engine.editingManualPhrase
+		let wasEditing = engine.privateEditing
         let result = engine.handle(InputKey(event: event))
         if event.type == .keyDown {
             manualKeyReleases.record(key: event.keyCode, handled: result.handled,
-                                     wasEditing: wasEditing, isEditing: engine.editingManualPhrase)
+									wasEditing: wasEditing, isEditing: engine.privateEditing)
         }
         apply(result.effects, to: client)
         return result.handled
@@ -175,7 +175,7 @@ class TaosuInputController: IMKInputController {
         // commit it; deactivateServer removes it and mode switches preserve the draft.
         // Tracking our own context menu can interrupt the client's input session.
         guard !label.trackingMenuForCurrentApp,
-              !engine.editingManualPhrase, !code.isEmpty, let client = sender as? IMKTextInput else { return }
+			!engine.privateEditing, !code.isEmpty, let client = sender as? IMKTextInput else { return }
         dismissQuoteHint()
         apply(engine.commit(), to: client)
     }
@@ -239,16 +239,16 @@ class TaosuInputController: IMKInputController {
 		// Candidate results supersede any temporary hint and its dismissal timer.
 		hintDismissal?.cancel()
 		hintDismissal = nil
-        guard !code.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
+		guard !code.isEmpty || engine.privateEditing else { panel?.orderOut(nil); return }
         let visible = engine.visibleCandidates
-        guard !visible.isEmpty || engine.editingManualPhrase else { panel?.orderOut(nil); return }
+		guard !visible.isEmpty || engine.privateEditing else { panel?.orderOut(nil); return }
         let start = page * RemoteEngine.pageSize
         let text = NSMutableAttributedString(string: "")
         let wordFont = NSFont.systemFont(ofSize: 13)
         let numberFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineSpacing = 3
-        if engine.searchingUnicode { paragraphStyle.baseWritingDirection = .leftToRight }
+		if engine.searchingUnicode || engine.calculating { paragraphStyle.baseWritingDirection = .leftToRight }
         let wordAttributes: [NSAttributedString.Key: Any] = [
             .font: wordFont,
             .foregroundColor: CandidateColors.primary,
@@ -270,10 +270,23 @@ class TaosuInputController: IMKInputController {
             text.append(header)
             leftWidth = NSAttributedString(string: title, attributes: wordAttributes).size().width
         }
+		if engine.calculating {
+			var attributes = wordAttributes
+			attributes[.font] = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+			let title = code + (engine.view.notice.isEmpty ? "" : "\n" + engine.view.notice)
+			text.append(NSAttributedString(string: title + (visible.isEmpty ? "" : "\n"), attributes: attributes))
+			for line in title.split(separator: "\n") {
+				leftWidth = max(leftWidth, NSAttributedString(string: String(line), attributes: attributes).size().width)
+			}
+		}
         for (index, candidate) in visible.enumerated() {
             if index > 0 { text.append(NSAttributedString(string: "\n", attributes: wordAttributes)) }
             let rowStart = text.length
-            let number = NSAttributedString(string: "\(index + 1) ", attributes: numberAttributes)
+			var prefix = "\(index + 1) "
+			if engine.calculating {
+				prefix = start + index == engine.selectedIndex ? "› " : "  "
+			}
+			let number = NSAttributedString(string: prefix, attributes: numberAttributes)
             text.append(number)
             let foregroundColor = start + index == engine.selectedIndex
                 ? CandidateColors.primary : CandidateColors.secondary
@@ -303,7 +316,7 @@ class TaosuInputController: IMKInputController {
                 text.append(remaining)
                 remainingWidth = max(remainingWidth, remaining.size().width)
             }
-            if !engine.collectingPhrase && !engine.editingManualPhrase && !engine.searchingUnicode {
+			if !engine.collectingPhrase && !engine.privateEditing && !engine.searchingUnicode {
                 let range = NSRange(location: rowStart, length: text.length - rowStart)
                 text.addAttribute(CandidateLabel.candidateWord, value: candidate.text, range: range)
                 if !engine.usesPinyin {

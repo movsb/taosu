@@ -5,7 +5,7 @@ enum CoreOperation: UInt8 {
 	case authenticate, open, handle, deactivate, close, poll, reload, exclude, restoreMode, discard, shutdown, commit, testKey
 }
 enum CoreKey: UInt8 {
-	case other, text, space, tab, enter, escape, backspace, up, down, leftShift, rightShift
+	case other, text, space, tab, enter, escape, backspace, up, down, leftShift, rightShift, left, right, delete
 }
 struct CoreEvent {
 	var key: CoreKey
@@ -99,7 +99,7 @@ private struct CoreReader {
 // A connection is ordered and never retries requests. Native hosts discard their
 // marked text on failure and open a fresh session for the next input event.
 final class CoreClient {
-	static let version: UInt32 = 2
+	static let version: UInt32 = 3
 	static let maxFrame = 1024 * 1024
 	private var descriptor: Int32 = -1
 	private var sequence: UInt64 = 0
@@ -225,7 +225,7 @@ final class CoreClient {
 			v.notice = try reader.text(); v.busy = try reader.bool(); v.phrase = try reader.text()
 			v.editingPhrase = try reader.bool(); v.deletionAllowed = try reader.bool()
 			v.phase = try reader.byte(); v.persistentMode = try reader.byte(); v.previousMode = try reader.byte()
-			guard v.mode <= 2, v.phase <= 5, v.persistentMode <= 2, v.previousMode <= 1,
+			guard v.mode <= 2, v.phase <= 6, v.persistentMode <= 2, v.previousMode <= 1,
 				v.page <= UInt64(Int.max / 5), v.total <= UInt64(Int.max) else { throw CoreError(message: "核心视图字段无效") }
 			view = v
 		}

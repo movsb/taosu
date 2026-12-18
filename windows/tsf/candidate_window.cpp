@@ -23,6 +23,7 @@ void fill(HDC dc, RECT rect, COLORREF color) {
 	DeleteObject(brush);
 }
 std::wstring header(const CandidateView &view) {
+	if (view.calculating) return wide(view.composition);
 	auto value = !view.shows_header()
 					 ? std::wstring{}
 					 : std::wstring(L"造词 [") +
@@ -285,8 +286,10 @@ void CandidateWindow::paint() {
 		const auto &row = view_.rows[i];
 		int y = inset_ + static_cast<int>(i + header_rows()) * row_height_;
 		auto color = row.selected ? primary : secondary;
+		auto number = std::to_wstring(i + 1);
+		if (view_.calculating) number = row.selected ? L"›" : L" ";
 		text({padding, y, padding + number_width_, y + row_height_},
-			 std::to_wstring(i + 1), annotation_font_, secondary);
+			 number, annotation_font_, secondary);
 		int hint_start = columns ? padding + left_width + scale(12)
 								 : rect.right - padding - hint_width;
 		int word_right =

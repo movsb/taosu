@@ -42,6 +42,9 @@ const (
 	Down
 	LeftShift
 	RightShift
+	Left
+	Right
+	Delete
 )
 
 type Request struct {

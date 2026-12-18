@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-const Version = 2
+const Version = 3
 const MaxFrameSize = 1024 * 1024
 const MaxCandidates = 5
 

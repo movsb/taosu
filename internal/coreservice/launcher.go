@@ -50,7 +50,10 @@ func stopExisting(ctx context.Context, directory string) error {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return err
 	}
-	client, err := Connect(ctx, record.Address, record.Token)
+	if record.Version != 2 && record.Version != wire.Version {
+		return fmt.Errorf("无法关闭协议版本为 %d 的旧核心", record.Version)
+	}
+	client, err := connectVersion(ctx, record.Address, record.Token, record.Version)
 	if err != nil {
 		return err
 	}

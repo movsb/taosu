@@ -14,7 +14,10 @@ enum class Key {
 	Up,
 	Down,
 	LeftShift,
-	RightShift
+	RightShift,
+	Left,
+	Right,
+	Delete
 };
 struct Event {
 	Key key = Key::Text;
