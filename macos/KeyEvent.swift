@@ -13,6 +13,7 @@ extension InputKey {
             code: event.keyCode,
             capsLock: flags.contains(.capsLock),
             shortcut: !flags.intersection([.command, .control, .option]).isEmpty,
+			controlOnly: flags.intersection([.command, .control, .option, .shift, .function]) == .control,
             isModifierChange: event.type == .flagsChanged,
             leftShiftDown: hasSideFlags ? flags.rawValue & leftMask != 0
                 : event.keyCode == 56 && flags.contains(.shift),

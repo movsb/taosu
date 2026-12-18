@@ -227,3 +227,142 @@ func TestCalculationFunctionCallHint(t *testing.T) {
 		t.Fatal(s.View())
 	}
 }
+
+func TestCalculationControlBoundaries(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	home := Event{Key: Text, Text: "\x01", Shortcut: true}
+	end := Event{Key: Text, Text: "\x05", Shortcut: true}
+	if s.WantsEvent(home) || s.WantsEvent(end) {
+		t.Fatal("normal mode must pass through Ctrl A/E")
+	}
+	sessionText(s, "zc12+3")
+	s.Handle(Event{Key: Down})
+	if !s.WantsEvent(home) || !s.WantsEvent(end) {
+		t.Fatal("calculator must handle Ctrl A/E")
+	}
+	if !s.Handle(home).Handled || s.View().Composition != "zc │12+3" || !s.View().Rows[1].Selected {
+		t.Fatal(s.View())
+	}
+	s.Handle(home)
+	sessionText(s, "4")
+	if s.View().Rows[0].Text != "415" {
+		t.Fatal(s.View())
+	}
+	s.Handle(end)
+	s.Handle(end)
+	if s.View().Composition != "zc 412+3│" {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "0")
+	if s.View().Rows[0].Text != "442" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc")
+	s.Handle(home)
+	s.Handle(end)
+	if s.Phase() != Calculation || s.View().Composition != "zc │" {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "sin")
+	s.Handle(home)
+	if s.View().Notice == "" {
+		t.Fatal("incomplete hint must follow cursor")
+	}
+	s.Handle(end)
+	if s.View().Notice != "" {
+		t.Fatal(s.View())
+	}
+	commandA := Event{Key: Text, Text: "a", Shortcut: true}
+	if s.WantsEvent(commandA) {
+		t.Fatal("ordinary shortcut captured")
+	}
+	if s.Handle(commandA).Handled || s.Phase() != Normal {
+		t.Fatal(s.View())
+	}
+}
+
+func TestCalculationControlU(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	clearPrefix := Event{Key: Text, Text: "\x15", Shortcut: true}
+	if s.WantsEvent(clearPrefix) {
+		t.Fatal("normal mode captured Ctrl U")
+	}
+	sessionText(s, "zc12+3")
+	if !s.WantsEvent(clearPrefix) {
+		t.Fatal("calculator did not capture Ctrl U")
+	}
+	s.Handle(Event{Key: Left})
+	s.Handle(Event{Key: Left})
+	s.Handle(Event{Key: Down})
+	if !s.Handle(clearPrefix).Handled || s.Phase() != Calculation || s.View().Composition != "zc │+3" || s.View().Rows[0].Text != "3" || !s.View().Rows[0].Selected {
+		t.Fatal(s.View())
+	}
+	s.Handle(clearPrefix)
+	if s.View().Composition != "zc │+3" {
+		t.Fatal("Ctrl U at start changed the draft", s.View())
+	}
+	sessionText(s, "4")
+	if s.View().Rows[0].Text != "7" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Text, Text: "\x05", Shortcut: true})
+	s.Handle(clearPrefix)
+	if s.View().Composition != "zc │" || len(s.View().Rows) != 0 || s.View().Notice != "" || s.Phase() != Calculation {
+		t.Fatal(s.View())
+	}
+	s.Handle(clearPrefix)
+	sessionText(s, "1/0")
+	if s.View().Notice == "" {
+		t.Fatal(s.View())
+	}
+	s.Handle(clearPrefix)
+	if s.View().Notice != "" || len(s.View().Rows) != 0 {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "2+2")
+	if s.Handle(Event{Key: Enter}).Commit != "4" {
+		t.Fatal(s.View())
+	}
+}
+
+func TestCalculationControlForwardBackward(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	arrows := NewSession(nil, nil, nil)
+	defer s.Close()
+	defer arrows.Close()
+	back := Event{Key: Text, Text: "\x02", Shortcut: true}
+	forward := Event{Key: Text, Text: "\x06", Shortcut: true}
+	if s.WantsEvent(back) || s.WantsEvent(forward) {
+		t.Fatal("normal mode captured Ctrl B/F")
+	}
+	for _, session := range []*Session{s, arrows} {
+		sessionText(session, "zc12+3")
+		session.Handle(Event{Key: Down})
+	}
+	if !s.WantsEvent(back) || !s.WantsEvent(forward) {
+		t.Fatal("calculator did not capture Ctrl B/F")
+	}
+	for _, step := range []struct {
+		control Event
+		arrow   Key
+	}{
+		{back, Left}, {back, Left}, {back, Left}, {back, Left}, {back, Left},
+		{forward, Right}, {forward, Right}, {forward, Right}, {forward, Right}, {forward, Right},
+	} {
+		if !s.Handle(step.control).Handled {
+			t.Fatal("shortcut was not handled")
+		}
+		arrows.Handle(Event{Key: step.arrow})
+		if s.View().Composition != arrows.View().Composition || s.Phase() != Calculation || s.View().Rows[0].Text != "15" || !s.View().Rows[1].Selected {
+			t.Fatal(s.View(), arrows.View())
+		}
+	}
+	s.Handle(back)
+	sessionText(s, "4")
+	if s.View().Composition != "zc 12+4│3" || s.View().Rows[0].Text != "55" {
+		t.Fatal(s.View())
+	}
+}

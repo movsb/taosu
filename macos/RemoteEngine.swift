@@ -37,6 +37,27 @@ struct NativeKeyTracker {
 			return nil
 		}
 		leftPending = false; rightPending = false
+		if key.controlOnly {
+			switch key.text {
+			case "a", "\u{1}":
+				return CoreEvent(key: .text, text: "\u{1}", shortcut: true, capsLock: key.capsLock)
+			case "b", "\u{2}":
+				return CoreEvent(key: .text, text: "\u{2}", shortcut: true, capsLock: key.capsLock)
+			case "f", "\u{6}":
+				return CoreEvent(key: .text, text: "\u{6}", shortcut: true, capsLock: key.capsLock)
+			case "e", "\u{5}":
+				return CoreEvent(key: .text, text: "\u{5}", shortcut: true, capsLock: key.capsLock)
+			case "u", "\u{15}":
+				return CoreEvent(key: .text, text: "\u{15}", shortcut: true, capsLock: key.capsLock)
+			default: break
+			}
+		}
+		// Other modifier combinations may produce the same control characters.
+		switch key.text {
+		case "\u{1}", "\u{2}", "\u{5}", "\u{6}", "\u{15}":
+			return CoreEvent(key: .other, shortcut: key.shortcut, capsLock: key.capsLock)
+		default: break
+		}
 		let normalized: CoreKey
 		switch key.code {
 		case 49: normalized = .space

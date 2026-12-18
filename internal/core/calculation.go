@@ -13,8 +13,39 @@ type calculationState struct {
 	incomplete bool
 }
 
+// Calculator editing shortcuts use their ASCII control characters in text events.
+func calculationControlKey(event Event) bool {
+	if event.Key != Text || !event.Shortcut || event.CapsLock {
+		return false
+	}
+	switch event.Text {
+	case "\x01", "\x02", "\x05", "\x06", "\x15":
+		return true
+	}
+	return false
+}
+
 func (s *Session) handleCalculation(event Event) Result {
 	state := &s.calculation
+	if calculationControlKey(event) {
+		switch event.Text {
+		case "\x02":
+			return s.handleCalculation(Event{Key: Left})
+		case "\x06":
+			return s.handleCalculation(Event{Key: Right})
+		case "\x01":
+			state.cursor = 0
+		case "\x05":
+			state.cursor = len(state.expression)
+		case "\x15":
+			if state.cursor > 0 {
+				state.expression = state.expression[state.cursor:]
+				state.cursor = 0
+				s.updateCalculation()
+			}
+		}
+		return Result{Handled: true}
+	}
 	switch event.Key {
 	case Escape:
 		s.resetCollection()

@@ -296,6 +296,9 @@ func (s *Session) Handle(event Event) Result {
 	s.notice = ""
 	s.Poll()
 	e := s.Engine
+	if s.phase == Calculation && calculationControlKey(event) {
+		return s.handleCalculation(event)
+	}
 	if s.phase != Normal && (event.Shortcut || event.CapsLock || event.Key == LeftShift) {
 		var prefix string
 		if s.phase == ExternalWords || s.phase == ExternalReading {
@@ -579,6 +582,9 @@ func (s *Session) Exclude(word, code string) error {
 
 // WantsEvent answers TSF's non-mutating key probe using the same session state.
 func (s *Session) WantsEvent(event Event) bool {
+	if s.phase == Calculation && calculationControlKey(event) {
+		return true
+	}
 	if event.Shortcut || event.CapsLock {
 		return false
 	}

@@ -115,6 +115,14 @@ Event translate(WPARAM key, LPARAM flags) {
 		(GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
 		(GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000);
 	event.caps_lock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+	bool control_only = (GetKeyState(VK_CONTROL) & 0x8000) &&
+		!(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_LWIN) & 0x8000) &&
+		!(GetKeyState(VK_RWIN) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000);
+	if (control_only && (key == 'A' || key == 'B' || key == 'E' || key == 'F' || key == 'U')) {
+		event.key = Key::Text;
+		event.text = static_cast<char>(key - 'A' + 1);
+		return event;
+	}
 	switch (key) {
 	case VK_SPACE:
 		event.key = Key::Space;

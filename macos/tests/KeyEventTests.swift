@@ -34,6 +34,27 @@ func runKeyEventTests() {
 	check(tracker.normalize(InputKey(code: 123))?.key == .left, "left arrow has a distinct core key")
 	check(tracker.normalize(InputKey(code: 124))?.key == .right, "right arrow has a distinct core key")
 	check(tracker.normalize(InputKey(code: 117))?.key == .delete, "forward delete has a distinct core key")
+	let controlA = InputKey(event: event(.keyDown, key: 0, flags: .control, text: "\u{1}"))
+	let controlE = InputKey(event: event(.keyDown, key: 14, flags: .control, text: "\u{5}"))
+	check(controlA.controlOnly && tracker.normalize(controlA)?.text == "\u{1}", "Control A stays a recognizable control character")
+	check(controlE.controlOnly && tracker.normalize(controlE)?.text == "\u{5}", "Control E stays a recognizable control character")
+	check(tracker.normalize(controlA)?.shortcut == true, "Control navigation preserves shortcut identity outside calculator")
+	for flags: NSEvent.ModifierFlags in [.command, [.control, .shift], [.control, .option], [.control, .command]] {
+		let modified = InputKey(event: event(.keyDown, key: 0, flags: flags, text: "\u{1}"))
+		check(!modified.controlOnly, "modified shortcuts are not plain Control A")
+		check(tracker.normalize(modified)?.key == .other, "other modifiers cannot alias calculator Control A")
+	}
+	let controlU = InputKey(event: event(.keyDown, key: 32, flags: .control, text: "\u{15}"))
+	check(controlU.controlOnly && tracker.normalize(controlU)?.text == "\u{15}", "Control U uses the existing text protocol")
+	let modifiedU = InputKey(event: event(.keyDown, key: 32, flags: [.control, .shift], text: "\u{15}"))
+	check(tracker.normalize(modifiedU)?.key == .other, "Control Shift U cannot alias Control U")
+	let controlKeys: [(UInt16, String)] = [(11, "\u{2}"), (3, "\u{6}")]
+	for (key, character) in controlKeys {
+		let control = InputKey(event: event(.keyDown, key: key, flags: .control, text: character))
+		check(tracker.normalize(control)?.text == character && tracker.normalize(control)?.shortcut == true, "Ctrl B/F are calculator editing shortcuts")
+		let modified = InputKey(event: event(.keyDown, key: key, flags: [.control, .shift], text: character))
+		check(tracker.normalize(modified)?.key == .other, "Ctrl Shift B/F cannot alias plain Control shortcuts")
+	}
 	var releases = ManualKeyReleases()
 	for key: UInt16 in [46, 53, 123, 124, 125, 126] {
 		releases.record(key: key, handled: true, wasEditing: true, isEditing: false)

@@ -5,6 +5,7 @@ struct InputKey {
 	var code: UInt16 = 0
 	var capsLock = false
 	var shortcut = false
+	var controlOnly = false
 	var isModifierChange = false
 	var leftShiftDown = false
 	var rightShiftDown = false
