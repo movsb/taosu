@@ -358,7 +358,10 @@ class TaosuInputController: IMKInputController {
 			NSAttributedString(string: "四", attributes: attributes).size().width)) + 6
 		let text = NSMutableAttributedString(string: lines[0], attributes: attributes)
 		text.addAttribute(.foregroundColor, value: CandidateColors.primary, range: NSRange(location: 0, length: text.length))
-		let today = Calendar.current.component(.day, from: Date())
+		let now = Date()
+		let date = Calendar.current.dateComponents([.year, .month, .day], from: now)
+		let currentMonth = lines[0] == "\(date.year!)年\(date.month!)月"
+		let today = date.day!
 		for (row, line) in lines.dropFirst().enumerated() {
 			text.append(NSAttributedString(string: "\n", attributes: attributes))
 			let cells: [String]
@@ -372,7 +375,7 @@ class TaosuInputController: IMKInputController {
 			}
 			for cell in cells {
 				var cellAttributes = attributes
-				if row > 0 && Int(cell) == today { cellAttributes[.foregroundColor] = CandidateColors.primary }
+				if currentMonth && row > 0 && Int(cell) == today { cellAttributes[.foregroundColor] = CandidateColors.primary }
 				text.append(NSAttributedString(string: "\t" + cell, attributes: cellAttributes))
 			}
 		}

@@ -98,7 +98,7 @@ type Session struct {
 	queries                      Queries
 	phase                        Phase
 	phrase, notice, unicodeQuery string
-	calendar                     string
+	calendar                     calendarState
 	calculation                  calculationState
 	answers                      *calculator.Memory
 	selected                     int
@@ -139,7 +139,7 @@ func (s *Session) resetCollection() {
 	s.generation++
 	s.pending = false
 	s.calculation = calculationState{}
-	s.calendar = ""
+	s.calendar = calendarState{}
 	s.phase, s.phrase, s.unicodeQuery = Normal, "", ""
 	s.choices, s.extraReadings, s.readings, s.selected = nil, nil, readingOptions{}, 0
 }
@@ -235,7 +235,7 @@ func (s *Session) View() SessionView {
 		}
 	}
 	if s.phase == CalendarDisplay {
-		v.Composition, v.MarkedText, v.Notice = s.calendar, "\u200b", ""
+		v.Composition, v.MarkedText, v.Notice = s.calendar.text, "\u200b", ""
 	}
 	v.Page, v.Total = selected/PageSize, total
 	for i := v.Page * PageSize; i < total && i < (v.Page+1)*PageSize; i++ {

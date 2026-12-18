@@ -293,9 +293,11 @@ void CandidateWindow::paint() {
 		std::wstring line;
 		SYSTEMTIME today{};
 		GetLocalTime(&today);
+		bool current_month = false;
 		int y = inset_, row = 0;
 		int cell_width = (rect.right - 2 * padding) / 7;
 		while (std::getline(lines, line)) {
+			if (row == 0) current_month = line == std::to_wstring(today.wYear) + L"年" + std::to_wstring(today.wMonth) + L"月";
 			if (header_rows() == 1 || row == 0) {
 				text({padding, y, rect.right - padding, y + row_height_}, line, font_, primary, header_rows() > 1 ? DT_CENTER : DT_LEFT);
 			} else {
@@ -306,7 +308,7 @@ void CandidateWindow::paint() {
 					} else if (static_cast<size_t>(column * 3) < line.size()) {
 						cell = line.substr(column * 3, 2);
 					}
-					bool selected = row > 1 && cell.find_first_not_of(L" ") != std::wstring::npos &&
+					bool selected = current_month && row > 1 && cell.find_first_not_of(L" ") != std::wstring::npos &&
 						std::wcstol(cell.c_str(), nullptr, 10) == today.wDay;
 					text({padding + column * cell_width, y, padding + (column + 1) * cell_width, y + row_height_},
 						cell, annotation_font_, selected ? primary : secondary, DT_RIGHT);

@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCalendarKeepsCalculationDraft(t *testing.T) {
@@ -25,5 +26,35 @@ func TestCalendarKeepsCalculationDraft(t *testing.T) {
 			t.Fatal(s.View())
 		}
 		s.Close()
+	}
+}
+
+func TestCalendarMonthNavigation(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zc")
+	s.calendar.month = time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)
+	for _, step := range []struct {
+		key   Key
+		title string
+	}{
+		{Left, "2023年12月"}, {Right, "2024年1月"}, {Right, "2024年2月"}, {Right, "2024年3月"}, {Left, "2024年2月"},
+	} {
+		if !s.WantsEvent(Event{Key: step.key}) {
+			t.Fatal("navigation not captured")
+		}
+		result := s.Handle(Event{Key: step.key})
+		if !result.Handled || result.Commit != "" || s.Phase() != CalendarDisplay || !strings.HasPrefix(s.View().Composition, step.title+"\n") {
+			t.Fatal(step, result, s.View())
+		}
+	}
+	if !strings.HasSuffix(s.View().Composition, "29") {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc")
+	now := time.Now()
+	if s.calendar.month.Year() != now.Year() || s.calendar.month.Month() != now.Month() {
+		t.Fatal("did not reopen current month", s.View())
 	}
 }
