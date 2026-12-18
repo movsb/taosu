@@ -33,6 +33,7 @@ type Result struct {
 	Hex         string
 	Binary      string
 	Approximate bool
+	answer      *answer
 }
 
 type syntaxError struct {
@@ -53,6 +54,10 @@ func IsIncomplete(err error) bool {
 }
 
 func Evaluate(expression string) (Result, error) {
+	return evaluate(expression, nil)
+}
+
+func evaluate(expression string, previous *answer) (Result, error) {
 	if len(expression) > MaxInput {
 		return Result{}, fmt.Errorf("表达式最多 %d 字节", MaxInput)
 	}
@@ -72,19 +77,20 @@ func Evaluate(expression string) (Result, error) {
 		}
 		return Result{}, &syntaxError{cause: fmt.Errorf("错误：%w", err), incomplete: incomplete}
 	}
-	e := evaluator{end: token.Pos(len(strings.TrimRight(expression, " \t\r\n")) + 1)}
+	e := evaluator{end: token.Pos(len(strings.TrimRight(expression, " \t\r\n")) + 1), answer: previous}
 	value, err := e.evaluate(node, 0)
 	if err != nil {
 		return Result{}, err
 	}
+	stored := &answer{value: value, approximate: e.approximate}
 	if e.approximate {
 		number, _ := value.Float64()
 		if math.IsInf(number, 0) || (number == 0 && value.Sign() != 0) {
 			return Result{}, fmt.Errorf("近似结果超出 float64 可表示范围")
 		}
-		return Result{Decimal: strconv.FormatFloat(number, 'g', -1, 64), Approximate: true}, nil
+		return Result{Decimal: strconv.FormatFloat(number, 'g', -1, 64), Approximate: true, answer: stored}, nil
 	}
-	result := Result{Fraction: value.RatString()}
+	result := Result{Fraction: value.RatString(), answer: stored}
 	if value.IsInt() {
 		integer := value.Num()
 		result.Decimal = integer.String()
@@ -110,6 +116,7 @@ func baseString(value *big.Int, base int, prefix string) string {
 }
 
 type evaluator struct {
+	answer      *answer
 	end         token.Pos
 	approximate bool
 }
@@ -123,11 +130,20 @@ func (e *evaluator) evaluate(node ast.Expr, depth int) (*big.Rat, error) {
 	case *ast.Ident:
 		var constant float64
 		switch n.Name {
+		case "ans":
+			if e.answer == nil {
+				return nil, fmt.Errorf("还没有上一次确认的计算结果")
+			}
+			e.approximate = e.approximate || e.answer.approximate
+			return new(big.Rat).Set(e.answer.value), nil
 		case "pi":
 			constant = math.Pi
 		case "e":
 			constant = math.E
 		default:
+			if strings.HasPrefix("ans", n.Name) {
+				return nil, &syntaxError{cause: fmt.Errorf("请补全 ans"), incomplete: n.End() == e.end}
+			}
 			for name, count := range builtinFunctions {
 				if strings.HasPrefix(name, n.Name) {
 					cause := fmt.Errorf("请补全函数名 %s，并添加括号", n.Name)

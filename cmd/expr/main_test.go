@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"taosu/internal/calculator"
 )
 
 func TestFunctionOutput(t *testing.T) {
@@ -24,7 +26,7 @@ func TestFunctionOutput(t *testing.T) {
 	} {
 		t.Run(test.expression, func(t *testing.T) {
 			var output bytes.Buffer
-			if err := printResult(test.expression, &output); err != nil {
+			if err := printResult(test.expression, &output, &calculator.Memory{}); err != nil {
 				t.Fatal(err)
 			}
 			if output.String() != test.want {
@@ -33,7 +35,34 @@ func TestFunctionOutput(t *testing.T) {
 		})
 	}
 	var output bytes.Buffer
-	if err := printResult("sqrt(-1)", &output); err == nil || strings.TrimSpace(output.String()) != "" {
+	if err := printResult("sqrt(-1)", &output, &calculator.Memory{}); err == nil || strings.TrimSpace(output.String()) != "" {
 		t.Fatalf("invalid function output: %q, %v", output.String(), err)
+	}
+}
+
+func TestAnswerContinuation(t *testing.T) {
+	var output bytes.Buffer
+	var memory calculator.Memory
+	if err := printResult("ans", &output, &memory); err == nil {
+		t.Fatal("ans was initialized without a previous result")
+	}
+	for _, expression := range []string{"1/3", "ans*3"} {
+		output.Reset()
+		if err := printResult(expression, &output, &memory); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output.String() != "1\n0x1\n0b1\n" {
+		t.Fatal(output.String())
+	}
+	if err := printResult("1/0", &output, &memory); err == nil {
+		t.Fatal("division by zero succeeded")
+	}
+	output.Reset()
+	if err := printResult("ans+2", &output, &memory); err != nil {
+		t.Fatal(err)
+	}
+	if output.String() != "3\n0x3\n0b11\n" {
+		t.Fatal(output.String())
 	}
 }

@@ -65,6 +65,9 @@ let corrected = try type("4", session: first)
 check(corrected.view?.composition == "zc pow(2, 4│)" && corrected.view?.rows.first?.text == "16", "calculator insertion before cursor")
 _ = try client.request(.handle, session: first, event: CoreEvent(key: .down))
 check(try client.request(.handle, session: first, event: CoreEvent(key: .enter)).commit == "0x10", "calculator result selection and commit")
+let answer = try type("zcans*2", session: second)
+check(answer.view?.rows.first?.text == "32", "ans is shared between input contexts")
+check(try client.request(.handle, session: second, event: CoreEvent(key: .enter)).commit == "32", "ans continuation commit")
 var durations: [Double] = []
 for _ in 0..<100 {
 	let start = ProcessInfo.processInfo.systemUptime

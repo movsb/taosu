@@ -11,6 +11,7 @@ type calculationState struct {
 	cursor     int // Byte offset; calculator input is printable ASCII.
 	error      string
 	incomplete bool
+	result     calculator.Result
 }
 
 // Calculator editing shortcuts use their ASCII control characters in text events.
@@ -55,6 +56,7 @@ func (s *Session) handleCalculation(event Event) Result {
 			return Result{Handled: true, Beep: true}
 		}
 		text := s.choices[s.selected].Text
+		s.answers.Store(state.result)
 		s.resetCollection()
 		return Result{Handled: true, Commit: text}
 	case Left:
@@ -101,15 +103,17 @@ func (s *Session) handleCalculation(event Event) Result {
 func (s *Session) updateCalculation() {
 	s.selected, s.choices, s.calculation.error = 0, nil, ""
 	s.calculation.incomplete = false
+	s.calculation.result = calculator.Result{}
 	if strings.TrimSpace(s.calculation.expression) == "" {
 		return
 	}
-	result, err := calculator.Evaluate(s.calculation.expression)
+	result, err := s.answers.Evaluate(s.calculation.expression)
 	if err != nil {
 		s.calculation.error = err.Error()
 		s.calculation.incomplete = calculator.IsIncomplete(err)
 		return
 	}
+	s.calculation.result = result
 	hint := "十进制"
 	if result.Approximate {
 		hint = "≈ 近似值"

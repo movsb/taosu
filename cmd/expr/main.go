@@ -11,8 +11,8 @@ import (
 	"taosu/internal/calculator"
 )
 
-func printResult(expression string, output io.Writer) error {
-	result, err := calculator.Evaluate(expression)
+func printResult(expression string, output io.Writer, memory *calculator.Memory) error {
+	result, err := memory.Evaluate(expression)
 	if err != nil {
 		return err
 	}
@@ -28,12 +28,14 @@ func printResult(expression string, output io.Writer) error {
 		fmt.Fprintln(output, result.Hex)
 		fmt.Fprintln(output, result.Binary)
 	}
+	memory.Store(result)
 	return nil
 }
 
 func main() {
+	var memory calculator.Memory
 	if len(os.Args) > 1 {
-		if err := printResult(strings.Join(os.Args[1:], " "), os.Stdout); err != nil {
+		if err := printResult(strings.Join(os.Args[1:], " "), os.Stdout, &memory); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -53,7 +55,7 @@ func main() {
 		if expression == "" {
 			continue
 		}
-		if err := printResult(expression, os.Stdout); err != nil {
+		if err := printResult(expression, os.Stdout, &memory); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

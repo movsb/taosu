@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"taosu/internal/calculator"
 )
 
 type Snapshot struct {
@@ -27,6 +29,7 @@ type Runtime struct {
 	Resources, Directory string
 	dictionaryFiles      fs.FS
 	Usage                *UserStore
+	Calculations         calculator.Memory
 	current              atomic.Pointer[Snapshot]
 	lastError            atomic.Pointer[string]
 	generation           atomic.Uint64

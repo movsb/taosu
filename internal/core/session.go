@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"taosu/internal/calculator"
 )
 
 type Phase uint8
@@ -96,6 +98,7 @@ type Session struct {
 	phase                        Phase
 	phrase, notice, unicodeQuery string
 	calculation                  calculationState
+	answers                      *calculator.Memory
 	selected                     int
 	readings                     readingOptions
 	choices                      []Candidate
@@ -108,8 +111,9 @@ type Session struct {
 }
 
 func NewSession(runtime *Runtime, lookup Lookup, queries Queries) *Session {
-	s := &Session{runtime: runtime, queries: queries, replies: make(chan queryReply, 1)}
+	s := &Session{runtime: runtime, queries: queries, replies: make(chan queryReply, 1), answers: &calculator.Memory{}}
 	if runtime != nil {
+		s.answers = &runtime.Calculations
 		lookup = runtime.Lookup
 		s.snapshotRevision = runtime.Snapshot().revision
 	}

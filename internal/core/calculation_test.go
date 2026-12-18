@@ -366,3 +366,89 @@ func TestCalculationControlForwardBackward(t *testing.T) {
 		t.Fatal(s.View())
 	}
 }
+
+func TestCalculationAnswerConfirmation(t *testing.T) {
+	s := NewSession(nil, nil, nil)
+	defer s.Close()
+	sessionText(s, "zcans")
+	if s.View().Notice != "还没有上一次确认的计算结果" || len(s.View().Rows) != 0 {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc1/3")
+	s.Handle(Event{Key: Enter})
+	sessionText(s, "zcans*3")
+	if s.View().Rows[0].Text != "1" || s.View().Rows[0].Hint != "十进制" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zcans")
+	if len(s.View().Rows) != 2 || s.View().Rows[1].Text != "1/3" {
+		t.Fatal("preview replaced answer", s.View())
+	}
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "zc255")
+	s.Handle(Event{Key: Down})
+	if s.Handle(Event{Key: Enter}).Commit != "0xff" {
+		t.Fatal(s.View())
+	}
+	sessionText(s, "zcans+1")
+	if s.View().Rows[0].Text != "256" {
+		t.Fatal(s.View())
+	}
+	s.Handle(Event{Key: Enter})
+	for _, exit := range []string{"escape", "deactivate", "commit", "shortcut", "invalid"} {
+		sessionText(s, "zc999")
+		switch exit {
+		case "escape":
+			s.Handle(Event{Key: Escape})
+		case "deactivate":
+			s.Deactivate()
+		case "commit":
+			s.Commit()
+		case "shortcut":
+			s.Handle(Event{Key: Text, Text: "c", Shortcut: true})
+		case "invalid":
+			sessionText(s, "/0")
+			if !s.Handle(Event{Key: Enter}).Beep {
+				t.Fatal(s.View())
+			}
+			s.Handle(Event{Key: Escape})
+		}
+		sessionText(s, "zcans")
+		if s.View().Rows[0].Text != "256" {
+			t.Fatal(exit, s.View())
+		}
+		s.Handle(Event{Key: Escape})
+	}
+}
+
+func TestCalculationAnswerSharedRuntime(t *testing.T) {
+	runtime := testRuntime(t)
+	first, second := NewSession(runtime, nil, nil), NewSession(runtime, nil, nil)
+	defer first.Close()
+	defer second.Close()
+	sessionText(first, "zc5")
+	first.Handle(Event{Key: Enter})
+	sessionText(second, "zcans+2")
+	if second.View().Rows[0].Text != "7" {
+		t.Fatal(second.View())
+	}
+	// Committing uses the exact preview even if another context updates ans.
+	sessionText(first, "zc10")
+	first.Handle(Event{Key: Enter})
+	if second.Handle(Event{Key: Enter}).Commit != "7" {
+		t.Fatal(second.View())
+	}
+	sessionText(first, "zcans")
+	if first.View().Rows[0].Text != "7" {
+		t.Fatal(first.View())
+	}
+	first.Close()
+	third := NewSession(runtime, nil, nil)
+	defer third.Close()
+	sessionText(third, "zcans")
+	if third.View().Rows[0].Text != "7" {
+		t.Fatal("new context lost answer", third.View())
+	}
+}
