@@ -11,8 +11,8 @@ import (
 func TestCalculationCursorEditingAndResults(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zc")
-	if s.Phase() != Calculation || s.View().Composition != "zc │" || s.View().MarkedText != "\u200b" || len(s.View().Rows) != 0 {
+	sessionText(s, "z=")
+	if s.Phase() != Calculation || s.View().Composition != "z= │" || s.View().MarkedText != "\u200b" || len(s.View().Rows) != 0 {
 		t.Fatal(s.View())
 	}
 	sessionText(s, "12+3")
@@ -22,15 +22,15 @@ func TestCalculationCursorEditingAndResults(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		s.Handle(Event{Key: Left})
 	}
-	if s.View().Composition != "zc 1│2+3" {
+	if s.View().Composition != "z= 1│2+3" {
 		t.Fatal(s.View())
 	}
 	sessionText(s, "0")
-	if s.View().Composition != "zc 10│2+3" || s.View().Rows[0].Text != "105" {
+	if s.View().Composition != "z= 10│2+3" || s.View().Rows[0].Text != "105" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Delete})
-	if s.View().Composition != "zc 10│+3" || s.View().Rows[0].Text != "13" {
+	if s.View().Composition != "z= 10│+3" || s.View().Rows[0].Text != "13" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Backspace})
@@ -39,7 +39,7 @@ func TestCalculationCursorEditingAndResults(t *testing.T) {
 		t.Fatal("incomplete expression still shows an error at the end", s.View())
 	}
 	sessionText(s, "2")
-	if s.View().Composition != "zc 1+2│3" || s.View().Rows[0].Text != "24" {
+	if s.View().Composition != "z= 1+2│3" || s.View().Rows[0].Text != "24" {
 		t.Fatal(s.View())
 	}
 	// Up/down select a result; digits always edit the expression.
@@ -69,7 +69,7 @@ func TestCalculationLiveFunctionsAndPunctuation(t *testing.T) {
 		t.Run(test.expression, func(t *testing.T) {
 			s := NewSession(nil, nil, nil)
 			defer s.Close()
-			sessionText(s, "zc"+test.expression)
+			sessionText(s, "z="+test.expression)
 			v := s.View()
 			if v.Notice != "" || len(v.Rows) == 0 || v.Rows[0].Text != test.first {
 				t.Fatal(v)
@@ -81,7 +81,7 @@ func TestCalculationLiveFunctionsAndPunctuation(t *testing.T) {
 	}
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zc1+")
+	sessionText(s, "z=1+")
 	if s.View().Notice != "" || len(s.View().Rows) != 0 || !s.Handle(Event{Key: Enter}).Beep {
 		t.Fatal(s.View())
 	}
@@ -110,7 +110,7 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 		for _, exit := range []Event{{Key: Escape}, {Key: LeftShift}, {Key: RightShift}, {Key: Text, Text: "c", Shortcut: true}, {Key: Text, Text: "A", CapsLock: true}} {
 			s := NewSession(nil, nil, nil)
 			s.Engine.RestoreMode(ModeState{mode, mode})
-			sessionText(s, "zc123")
+			sessionText(s, "z=123")
 			if s.Phase() != Calculation || !s.WantsEvent(Event{Key: Left}) {
 				t.Fatal(s.View())
 			}
@@ -123,7 +123,7 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 	}
 	for _, deactivate := range []bool{false, true} {
 		s := NewSession(nil, nil, nil)
-		sessionText(s, "zc123")
+		sessionText(s, "z=123")
 		var result Result
 		if deactivate {
 			result = s.Deactivate()
@@ -133,8 +133,8 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 		if result.Commit != "" || s.Phase() != Normal || s.View().MarkedText != "" {
 			t.Fatal(result, s.View())
 		}
-		sessionText(s, "zc")
-		if s.View().Composition != "zc 123│" || len(s.View().Rows) != 3 {
+		sessionText(s, "z=")
+		if s.View().Composition != "z= 123│" || len(s.View().Rows) != 3 {
 			t.Fatal("draft was not restored", s.View())
 		}
 		s.Close()
@@ -142,11 +142,11 @@ func TestCalculationModesCancellationAndBounds(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
 	s.Engine.RestoreMode(ModeState{English, Wubi})
-	if sessionText(s, "zc").Handled || s.Phase() != Normal {
+	if sessionText(s, "z=").Handled || s.Phase() != Normal {
 		t.Fatal("English mode entered calculator")
 	}
 	s.Engine.RestoreMode(ModeState{Wubi, Wubi})
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	s.Handle(Event{Key: Left})
 	s.Handle(Event{Key: Backspace})
 	s.Handle(Event{Key: Delete})
@@ -176,7 +176,7 @@ func TestCalculationIncompleteInputAtEnd(t *testing.T) {
 		t.Run(expression, func(t *testing.T) {
 			s := NewSession(nil, nil, nil)
 			defer s.Close()
-			sessionText(s, "zc"+expression)
+			sessionText(s, "z="+expression)
 			if s.View().Notice != "" || len(s.View().Rows) != 0 {
 				t.Fatal("unfinished input should not show an error or stale result", s.View())
 			}
@@ -192,7 +192,7 @@ func TestCalculationIncompleteInputAtEnd(t *testing.T) {
 	}
 	for _, expression := range []string{"sinx", "sin+1", "(sin)", "1/0+sin", "1/0", "sqrt(-1)", "1 2", "1+)", "pow(1)", "unknown"} {
 		s := NewSession(nil, nil, nil)
-		sessionText(s, "zc"+expression)
+		sessionText(s, "z="+expression)
 		if s.View().Notice == "" {
 			t.Fatalf("real error hidden for %q", expression)
 		}
@@ -203,7 +203,7 @@ func TestCalculationIncompleteInputAtEnd(t *testing.T) {
 func TestCalculationFunctionNameInput(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zc1+2")
+	sessionText(s, "z=1+2")
 	if len(s.View().Rows) == 0 {
 		t.Fatal(s.View())
 	}
@@ -223,7 +223,7 @@ func TestCalculationFunctionNameInput(t *testing.T) {
 func TestCalculationFunctionCallHint(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zcsin*3")
+	sessionText(s, "z=sin*3")
 	if s.View().Notice != "sin 后需要括号，例如 sin(3)" || len(s.View().Rows) != 0 {
 		t.Fatal(s.View())
 	}
@@ -237,12 +237,12 @@ func TestCalculationControlBoundaries(t *testing.T) {
 	if s.WantsEvent(home) || s.WantsEvent(end) {
 		t.Fatal("normal mode must pass through Ctrl A/E")
 	}
-	sessionText(s, "zc12+3")
+	sessionText(s, "z=12+3")
 	s.Handle(Event{Key: Down})
 	if !s.WantsEvent(home) || !s.WantsEvent(end) {
 		t.Fatal("calculator must handle Ctrl A/E")
 	}
-	if !s.Handle(home).Handled || s.View().Composition != "zc │12+3" || !s.View().Rows[1].Selected {
+	if !s.Handle(home).Handled || s.View().Composition != "z= │12+3" || !s.View().Rows[1].Selected {
 		t.Fatal(s.View())
 	}
 	s.Handle(home)
@@ -252,7 +252,7 @@ func TestCalculationControlBoundaries(t *testing.T) {
 	}
 	s.Handle(end)
 	s.Handle(end)
-	if s.View().Composition != "zc 412+3│" {
+	if s.View().Composition != "z= 412+3│" {
 		t.Fatal(s.View())
 	}
 	sessionText(s, "0")
@@ -261,10 +261,10 @@ func TestCalculationControlBoundaries(t *testing.T) {
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	s.Handle(home)
 	s.Handle(end)
-	if s.Phase() != Calculation || s.View().Composition != "zc │" {
+	if s.Phase() != Calculation || s.View().Composition != "z= │" {
 		t.Fatal(s.View())
 	}
 	sessionText(s, "sin")
@@ -292,18 +292,18 @@ func TestCalculationControlU(t *testing.T) {
 	if s.WantsEvent(clearPrefix) {
 		t.Fatal("normal mode captured Ctrl U")
 	}
-	sessionText(s, "zc12+3")
+	sessionText(s, "z=12+3")
 	if !s.WantsEvent(clearPrefix) {
 		t.Fatal("calculator did not capture Ctrl U")
 	}
 	s.Handle(Event{Key: Left})
 	s.Handle(Event{Key: Left})
 	s.Handle(Event{Key: Down})
-	if !s.Handle(clearPrefix).Handled || s.Phase() != Calculation || s.View().Composition != "zc │+3" || s.View().Rows[0].Text != "3" || !s.View().Rows[0].Selected {
+	if !s.Handle(clearPrefix).Handled || s.Phase() != Calculation || s.View().Composition != "z= │+3" || s.View().Rows[0].Text != "3" || !s.View().Rows[0].Selected {
 		t.Fatal(s.View())
 	}
 	s.Handle(clearPrefix)
-	if s.View().Composition != "zc │+3" {
+	if s.View().Composition != "z= │+3" {
 		t.Fatal("Ctrl U at start changed the draft", s.View())
 	}
 	sessionText(s, "4")
@@ -312,7 +312,7 @@ func TestCalculationControlU(t *testing.T) {
 	}
 	s.Handle(Event{Key: Text, Text: "\x05", Shortcut: true})
 	s.Handle(clearPrefix)
-	if s.View().Composition != "zc │" || len(s.View().Rows) != 0 || s.View().Notice != "" || s.Phase() != Calculation {
+	if s.View().Composition != "z= │" || len(s.View().Rows) != 0 || s.View().Notice != "" || s.Phase() != Calculation {
 		t.Fatal(s.View())
 	}
 	s.Handle(clearPrefix)
@@ -341,7 +341,7 @@ func TestCalculationControlForwardBackward(t *testing.T) {
 		t.Fatal("normal mode captured Ctrl B/F")
 	}
 	for _, session := range []*Session{s, arrows} {
-		sessionText(session, "zc12+3")
+		sessionText(session, "z=12+3")
 		session.Handle(Event{Key: Down})
 	}
 	if !s.WantsEvent(back) || !s.WantsEvent(forward) {
@@ -364,7 +364,7 @@ func TestCalculationControlForwardBackward(t *testing.T) {
 	}
 	s.Handle(back)
 	sessionText(s, "4")
-	if s.View().Composition != "zc 12+4│3" || s.View().Rows[0].Text != "55" {
+	if s.View().Composition != "z= 12+4│3" || s.View().Rows[0].Text != "55" {
 		t.Fatal(s.View())
 	}
 }
@@ -372,38 +372,38 @@ func TestCalculationControlForwardBackward(t *testing.T) {
 func TestCalculationAnswerConfirmation(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zcans")
+	sessionText(s, "z=ans")
 	if s.View().Notice != "还没有上一次确认的计算结果" || len(s.View().Rows) != 0 {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc1/3")
+	sessionText(s, "z=1/3")
 	s.Handle(Event{Key: Enter})
-	sessionText(s, "zcans*3")
+	sessionText(s, "z=ans*3")
 	if s.View().Rows[0].Text != "1" || s.View().Rows[0].Hint != "" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zcans")
+	sessionText(s, "z=ans")
 	if len(s.View().Rows) != 2 || s.View().Rows[1].Text != "1/3" {
 		t.Fatal("preview replaced answer", s.View())
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc255")
+	sessionText(s, "z=255")
 	s.Handle(Event{Key: Down})
 	if s.Handle(Event{Key: Enter}).Commit != "0xff" {
 		t.Fatal(s.View())
 	}
-	sessionText(s, "zcans+1")
+	sessionText(s, "z=ans+1")
 	if s.View().Rows[0].Text != "256" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Enter})
 	for _, exit := range []string{"escape", "deactivate", "commit", "shortcut", "invalid"} {
-		sessionText(s, "zc999")
+		sessionText(s, "z=999")
 		switch exit {
 		case "escape":
 			s.Handle(Event{Key: Escape})
@@ -423,7 +423,7 @@ func TestCalculationAnswerConfirmation(t *testing.T) {
 			s.answers.SaveDraft("", 0)
 		}
 		s.answers.SaveDraft("", 0)
-		sessionText(s, "zcans")
+		sessionText(s, "z=ans")
 		if s.View().Rows[0].Text != "256" {
 			t.Fatal(exit, s.View())
 		}
@@ -437,26 +437,26 @@ func TestCalculationAnswerSharedRuntime(t *testing.T) {
 	first, second := NewSession(runtime, nil, nil), NewSession(runtime, nil, nil)
 	defer first.Close()
 	defer second.Close()
-	sessionText(first, "zc5")
+	sessionText(first, "z=5")
 	first.Handle(Event{Key: Enter})
-	sessionText(second, "zcans+2")
+	sessionText(second, "z=ans+2")
 	if second.View().Rows[0].Text != "7" {
 		t.Fatal(second.View())
 	}
 	// Committing uses the exact preview even if another context updates ans.
-	sessionText(first, "zc10")
+	sessionText(first, "z=10")
 	first.Handle(Event{Key: Enter})
 	if second.Handle(Event{Key: Enter}).Commit != "7" {
 		t.Fatal(second.View())
 	}
-	sessionText(first, "zcans")
+	sessionText(first, "z=ans")
 	if first.View().Rows[0].Text != "7" {
 		t.Fatal(first.View())
 	}
 	first.Close()
 	third := NewSession(runtime, nil, nil)
 	defer third.Close()
-	sessionText(third, "zc")
+	sessionText(third, "z=")
 	if third.View().Rows[0].Text != "7" {
 		t.Fatal("new context lost answer", third.View())
 	}
@@ -466,10 +466,10 @@ func TestCalculationHistoryList(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
 	for i := 1; i <= 12; i++ {
-		sessionText(s, "zc"+strconv.Itoa(i))
+		sessionText(s, "z="+strconv.Itoa(i))
 		s.Handle(Event{Key: Enter})
 	}
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	if len(s.View().Rows) != 0 {
 		t.Fatal("history opened without Down", s.View())
 	}
@@ -477,7 +477,7 @@ func TestCalculationHistoryList(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	v := s.View()
-	if v.Total != 10 || v.Page != 0 || len(v.Rows) != 5 || v.Rows[0].Text != "12" || v.Rows[0].Hint != "" || !v.Rows[0].Selected || v.Composition != "zc" {
+	if v.Total != 10 || v.Page != 0 || len(v.Rows) != 5 || v.Rows[0].Text != "12" || v.Rows[0].Hint != "" || !v.Rows[0].Selected || v.Composition != "z=" {
 		t.Fatal(v)
 	}
 	s.Handle(Event{Key: Up})
@@ -487,7 +487,7 @@ func TestCalculationHistoryList(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		s.Handle(Event{Key: Down})
 	}
-	if s.View().Page != 1 || len(s.View().Rows) != 5 || s.View().Rows[0].Text != "7" || !s.View().Rows[0].Selected || s.View().Composition != "zc" {
+	if s.View().Page != 1 || len(s.View().Rows) != 5 || s.View().Rows[0].Text != "7" || !s.View().Rows[0].Selected || s.View().Composition != "z=" {
 		t.Fatal(s.View())
 	}
 	for i := 0; i < 20; i++ {
@@ -497,7 +497,7 @@ func TestCalculationHistoryList(t *testing.T) {
 		t.Fatal(s.View())
 	}
 	result := s.Handle(Event{Key: Enter})
-	if result.Commit != "" || s.calculation.history || s.View().Composition != "zc 3│" || s.View().Rows[0].Text != "3" {
+	if result.Commit != "" || s.calculation.history || s.View().Composition != "z= 3│" || s.View().Rows[0].Text != "3" {
 		t.Fatal(result, s.View())
 	}
 	if s.answers.History()[0] != "12" {
@@ -517,7 +517,7 @@ func TestCalculationHistoryList(t *testing.T) {
 func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	s.Handle(Event{Key: Down})
 	if s.calculation.history || s.View().Notice != "暂无记录" {
 		t.Fatal(s.View())
@@ -525,37 +525,37 @@ func TestCalculationHistoryCancellationAndTyping(t *testing.T) {
 	sessionText(s, "1/0")
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc123")
+	sessionText(s, "z=123")
 	s.Deactivate()
 	s.answers.SaveDraft("", 0)
 	if len(s.answers.History()) != 0 {
 		t.Fatal(s.answers.History())
 	}
-	sessionText(s, "zcpow(2, 3)")
+	sessionText(s, "z=pow(2, 3)")
 	s.Handle(Event{Key: Enter})
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	s.Handle(Event{Key: Down})
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	if s.Phase() != Calculation || s.calculation.history || s.View().Composition != "zc │" || len(s.View().Rows) != 0 {
+	if s.Phase() != Calculation || s.calculation.history || s.View().Composition != "z= │" || len(s.View().Rows) != 0 {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Down})
 	sessionText(s, "9")
-	if s.calculation.history || s.View().Composition != "zc 9│" || s.View().Rows[0].Text != "9" {
+	if s.calculation.history || s.View().Composition != "z= 9│" || s.View().Rows[0].Text != "9" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc")
+	sessionText(s, "z=")
 	s.Handle(Event{Key: Down})
 	s.Handle(Event{Key: Enter})
-	if s.View().Composition != "zc pow(2, 3)│" || s.View().Rows[0].Text != "8" {
+	if s.View().Composition != "z= pow(2, 3)│" || s.View().Rows[0].Text != "8" {
 		t.Fatal(s.View())
 	}
 	s.Handle(Event{Key: Escape})
 	s.answers.SaveDraft("", 0)
-	sessionText(s, "zc255")
+	sessionText(s, "z=255")
 	s.Handle(Event{Key: Down})
 	if s.calculation.history || !s.View().Rows[1].Selected {
 		t.Fatal("result selection was replaced by history", s.View())
@@ -570,17 +570,17 @@ func TestCalculationHistorySharedAndAns(t *testing.T) {
 	first, second := NewSession(runtime, nil, nil), NewSession(runtime, nil, nil)
 	defer first.Close()
 	defer second.Close()
-	sessionText(first, "zc5")
+	sessionText(first, "z=5")
 	first.Handle(Event{Key: Enter})
-	sessionText(first, "zcans+2")
+	sessionText(first, "z=ans+2")
 	first.Handle(Event{Key: Enter})
-	sessionText(second, "zc")
+	sessionText(second, "z=")
 	second.Handle(Event{Key: Down})
 	if second.View().Rows[0].Text != "ans+2" {
 		t.Fatal(second.View())
 	}
 	// New commits in another context do not reorder an already displayed list.
-	sessionText(first, "zc10")
+	sessionText(first, "z=10")
 	first.Handle(Event{Key: Enter})
 	if second.View().Rows[0].Text != "ans+2" {
 		t.Fatal(second.View())
@@ -597,13 +597,13 @@ func TestCalculationHistorySharedAndAns(t *testing.T) {
 func TestCalculationDraftRestored(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
-	sessionText(s, "zc2")
+	sessionText(s, "z=2")
 	s.Handle(Event{Key: Enter})
-	sessionText(s, "zcsin(")
+	sessionText(s, "z=sin(")
 	s.Handle(Event{Key: Left})
 	s.Handle(Event{Key: Escape})
-	sessionText(s, "zc")
-	if s.View().Composition != "zc sin│(" {
+	sessionText(s, "z=")
+	if s.View().Composition != "z= sin│(" {
 		t.Fatal(s.View())
 	}
 	if history := s.answers.History(); len(history) != 1 || history[0] != "2" {
@@ -614,8 +614,8 @@ func TestCalculationDraftRestored(t *testing.T) {
 	if s.Handle(Event{Key: Enter}).Commit != "0" {
 		t.Fatal(s.View())
 	}
-	sessionText(s, "zc")
-	if s.View().Composition != "zc │" {
+	sessionText(s, "z=")
+	if s.View().Composition != "z= │" {
 		t.Fatal("confirmed draft was restored", s.View())
 	}
 }

@@ -220,14 +220,14 @@ func (s *Session) View() SessionView {
 		v.Composition, v.MarkedText = "u?"+s.unicodeQuery, "u?"+s.unicodeQuery
 	}
 	if s.phase == Calculation {
-		v.Composition = "zc " + s.calculation.expression[:s.calculation.cursor] + "│" + s.calculation.expression[s.calculation.cursor:]
+		v.Composition = "z= " + s.calculation.expression[:s.calculation.cursor] + "│" + s.calculation.expression[s.calculation.cursor:]
 		v.MarkedText = "\u200b"
 		v.Notice = s.calculation.error
 		if s.calculation.incomplete && s.calculation.cursor == len(s.calculation.expression) {
 			v.Notice = ""
 		}
 		if s.calculation.history {
-			v.Composition = "zc"
+			v.Composition = "z="
 			v.Notice = ""
 		}
 	}
@@ -345,7 +345,7 @@ func (s *Session) Handle(event Event) Result {
 		return s.handleCalculation(event)
 	}
 	if !event.Shortcut && !event.CapsLock && event.Key == Text {
-		if e.Mode() != English && e.Code() == "z" && event.Text == "c" {
+		if e.Mode() != English && e.Code() == "z" && event.Text == "=" {
 			s.resetCollection()
 			e.Discard()
 			s.phase = Calculation
