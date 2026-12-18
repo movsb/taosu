@@ -351,6 +351,11 @@ func loadInternalRowsFS(files fs.FS) (wubi, pinyin []dictionaryRow, err error) {
 		wubi = appendDictionaryRows(wubi, w)
 		pinyin = appendDictionaryRows(pinyin, p)
 	}
+	readings, err := loadHanziReadings(files)
+	if err != nil {
+		return nil, nil, err
+	}
+	pinyin = appendDictionaryRows(pinyin, readings)
 	return wubi, pinyin, nil
 }
 

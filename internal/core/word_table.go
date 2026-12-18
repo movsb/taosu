@@ -129,6 +129,11 @@ func LoadInternalCharactersFS(files fs.FS) (map[rune]string, map[string][]string
 		}
 		pinyin = append(pinyin, rows...)
 	}
+	metadataRows, err := loadHanziReadings(files)
+	if err != nil {
+		return nil, nil, err
+	}
+	pinyin = append(pinyin, metadataRows...)
 	readings := make(map[string][]string)
 	for _, row := range pinyin {
 		if utf8.RuneCountInString(row.text) == 1 && !contains(readings[row.text], row.code) {

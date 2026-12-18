@@ -170,3 +170,7 @@ macOS 面向其他用户分发时，需要另行处理 Developer ID 签名和公
 源码中只维护[精简来源清单](../licenses/sources.json)，记录第三方来源、许可地址和摘要。完整许可缓存于忽略提交的 `build/license-cache/`。首次构建若无缓存需要联网获取；后续可复用缓存，摘要不符时停止生成并要求核对来源。
 
 构建脚本使用 `scripts/build-third-party-notices.py` 合并应用内嵌资源的来源和完整许可，生成单个 `ThirdPartyNotices.txt`：macOS 位于应用的 `Contents/Resources/`，Windows 位于包根目录。安装目录不再附带独立的 `licenses/` 文件夹，也不附带外部词库。外部词库在下载时单独保存来源和许可。修改下载或分发内容时需同步核对清单与声明。
+
+单字拼音与规范等级统一保存在 `dicts/metadata/hanzi.tsv`（`hanzi`、`standard_level`、`pinyin` 三列），保留多音字不同的无声调读音，供拼音输入、手动造词和外部查询共用。使用 `python3 scripts/generate-hanzi-pinyin.py /path/to/pinyin-data/pinyin.txt` 重新生成。拼音以逗号分隔并去重，缺少可靠读音的行留空，不单独维护缺失清单，也不推测读音；常用词的逐词拼音继续保留，不用单字多音组合替代。
+
+内部单字拼音、常用词表、手动造词和自动五笔组词均独立于外部词库。外部词库及查询程序只作为按需扩展；删除外部词库不会影响这些基础功能。

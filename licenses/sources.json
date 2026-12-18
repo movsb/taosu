@@ -12,6 +12,10 @@
 		"gpl-3.0": {
 			"url": "https://raw.githubusercontent.com/iDvel/rime-ice/main/LICENSE",
 			"sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+		},
+		"pinyin-data-mit": {
+			"url": "https://raw.githubusercontent.com/mozillazg/pinyin-data/master/LICENSE",
+			"sha256": "9c048697be2502a16e8bcb282d5d465a07295b2def0ffb05a269c5d39dbe1586"
 		}
 	},
 	"sources": [
@@ -41,6 +45,12 @@
 			"related_url": "https://github.com/unicode-org/cldr/tree/release-49/common/annotations",
 			"license": "unicode-v3",
 			"notice": "Copyright © 1991-2026 Unicode, Inc. 使用 DerivedName.txt、NameAliases.txt、emoji-test.txt 及 CLDR 英文注释；数据经过筛选和压缩。"
+		},
+		{
+			"name": "pinyin-data",
+			"url": "https://github.com/mozillazg/pinyin-data",
+			"license": "pinyin-data-mit",
+			"notice": "单字拼音数据。修改：筛选内部单字，保留不同读音、去除声调，ü 转为 v；未收录的读音不推测。"
 		}
 	]
 }
