@@ -225,7 +225,7 @@ final class CoreClient {
 			v.notice = try reader.text(); v.busy = try reader.bool(); v.phrase = try reader.text()
 			v.editingPhrase = try reader.bool(); v.deletionAllowed = try reader.bool()
 			v.phase = try reader.byte(); v.persistentMode = try reader.byte(); v.previousMode = try reader.byte()
-			guard v.mode <= 2, v.phase <= 6, v.persistentMode <= 2, v.previousMode <= 1,
+			guard v.mode <= 2, v.phase <= 7, v.persistentMode <= 2, v.previousMode <= 1,
 				v.page <= UInt64(Int.max / 5), v.total <= UInt64(Int.max) else { throw CoreError(message: "核心视图字段无效") }
 			view = v
 		}

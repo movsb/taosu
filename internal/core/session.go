@@ -20,6 +20,7 @@ const (
 	ExternalWords
 	ExternalReading
 	Calculation
+	CalendarDisplay
 )
 
 type SessionView struct {
@@ -97,6 +98,7 @@ type Session struct {
 	queries                      Queries
 	phase                        Phase
 	phrase, notice, unicodeQuery string
+	calendar                     string
 	calculation                  calculationState
 	answers                      *calculator.Memory
 	selected                     int
@@ -137,6 +139,7 @@ func (s *Session) resetCollection() {
 	s.generation++
 	s.pending = false
 	s.calculation = calculationState{}
+	s.calendar = ""
 	s.phase, s.phrase, s.unicodeQuery = Normal, "", ""
 	s.choices, s.extraReadings, s.readings, s.selected = nil, nil, readingOptions{}, 0
 }
@@ -230,6 +233,9 @@ func (s *Session) View() SessionView {
 			v.Composition = "z="
 			v.Notice = ""
 		}
+	}
+	if s.phase == CalendarDisplay {
+		v.Composition, v.MarkedText, v.Notice = s.calendar, "\u200b", ""
 	}
 	v.Page, v.Total = selected/PageSize, total
 	for i := v.Page * PageSize; i < total && i < (v.Page+1)*PageSize; i++ {
@@ -341,10 +347,16 @@ func (s *Session) Handle(event Event) Result {
 		return s.handleEditing(event)
 	case UnicodeSearch, ExternalWords:
 		return s.handleQuery(event)
+	case CalendarDisplay:
+		return s.handleCalendar(event)
 	case Calculation:
 		return s.handleCalculation(event)
 	}
 	if !event.Shortcut && !event.CapsLock && event.Key == Text {
+		if e.Mode() != English && e.Code() == "z" && event.Text == "c" {
+			s.showCalendar()
+			return Result{Handled: true}
+		}
 		if e.Mode() != English && e.Code() == "z" && event.Text == "=" {
 			s.resetCollection()
 			e.Discard()

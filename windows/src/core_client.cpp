@@ -113,8 +113,9 @@ CoreResponse decode(const std::string &data, uint64_t sequence) {
 		view.editing_phrase = d.boolean(); view.deletion_allowed = d.boolean();
 		r.phase = static_cast<uint8_t>(d.number(1));
 		auto persistent = d.number(1), previous = d.number(1);
-		if (mode > 2 || r.phase > 6 || persistent > 2 || previous > 1) throw std::runtime_error("核心视图字段无效");
+		if (mode > 2 || r.phase > 7 || persistent > 2 || previous > 1) throw std::runtime_error("核心视图字段无效");
 		view.calculating = r.phase == 6;
+		view.showing_calendar = r.phase == 7;
 		r.mode = {static_cast<Mode>(persistent), static_cast<Mode>(previous)};
 		r.result.hint = view.notice;
 		r.view = std::move(view); r.view_bytes = data.substr(start, d.position - start);

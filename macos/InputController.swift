@@ -240,6 +240,10 @@ class TaosuInputController: IMKInputController {
 		hintDismissal?.cancel()
 		hintDismissal = nil
 		guard !code.isEmpty || engine.privateEditing else { panel?.orderOut(nil); return }
+		if engine.showingCalendar {
+			showCalendar(code, client: client)
+			return
+		}
         let visible = engine.visibleCandidates
 		guard !visible.isEmpty || engine.privateEditing else { panel?.orderOut(nil); return }
         let start = page * RemoteEngine.pageSize
@@ -338,6 +342,44 @@ class TaosuInputController: IMKInputController {
         }
     }
 
+
+	private func showCalendar(_ calendar: String, client: IMKTextInput) {
+		let lines = calendar.components(separatedBy: "\n")
+		guard lines.count >= 3 else { return }
+		let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+		let style = NSMutableParagraphStyle()
+		style.lineSpacing = 1
+		style.baseWritingDirection = .leftToRight
+		let attributes: [NSAttributedString.Key: Any] = [
+			.font: font, .foregroundColor: CandidateColors.secondary, .paragraphStyle: style,
+		]
+		let cellWidth = ceil(max(
+			NSAttributedString(string: "00", attributes: attributes).size().width,
+			NSAttributedString(string: "四", attributes: attributes).size().width)) + 6
+		let text = NSMutableAttributedString(string: lines[0], attributes: attributes)
+		text.addAttribute(.foregroundColor, value: CandidateColors.primary, range: NSRange(location: 0, length: text.length))
+		let today = Calendar.current.component(.day, from: Date())
+		for (row, line) in lines.dropFirst().enumerated() {
+			text.append(NSAttributedString(string: "\n", attributes: attributes))
+			let cells: [String]
+			if row == 0 {
+				cells = line.components(separatedBy: " ")
+			} else {
+				let characters = Array(line)
+				cells = stride(from: 0, to: characters.count, by: 3).map {
+					String(characters[$0..<min($0 + 2, characters.count)]).trimmingCharacters(in: .whitespaces)
+				}
+			}
+			for cell in cells {
+				var cellAttributes = attributes
+				if row > 0 && Int(cell) == today { cellAttributes[.foregroundColor] = CandidateColors.primary }
+				text.append(NSAttributedString(string: "\t" + cell, attributes: cellAttributes))
+			}
+		}
+		let stops = (1...7).map { NSTextTab(textAlignment: .right, location: CGFloat($0) * cellWidth, options: [:]) }
+		present(text, client: client, contentWidth: 7 * cellWidth, tabStops: stops, centeredHeader: true)
+	}
+
 	private func deleteCandidate(_ word: String, wubiCode: String?) {
 		guard let currentClient: IMKTextInput = client(), !code.isEmpty else { return }
 		let effects = engine.exclude(word, code: wubiCode)
@@ -382,7 +424,8 @@ class TaosuInputController: IMKInputController {
     }
 
     private func present(_ text: NSAttributedString, client: IMKTextInput,
-                         contentWidth: CGFloat? = nil, tabStops: [NSTextTab]? = nil) {
+                         contentWidth: CGFloat? = nil, tabStops: [NSTextTab]? = nil,
+						 centeredHeader: Bool = false) {
         if panel == nil {
             let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             window.hasShadow = true
@@ -419,6 +462,13 @@ class TaosuInputController: IMKInputController {
             }
             rendered.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: rendered.length))
         }
+		if centeredHeader, rendered.length > 0 {
+			let range = (rendered.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
+			let style = (rendered.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+				?? NSMutableParagraphStyle()
+			style.alignment = .center
+			rendered.addAttribute(.paragraphStyle, value: style, range: range)
+		}
         label.attributedStringValue = rendered
         let measured = rendered.boundingRect(
             with: NSSize(width: max(1, width - 16), height: .greatestFiniteMagnitude),

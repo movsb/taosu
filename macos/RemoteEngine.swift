@@ -100,7 +100,8 @@ final class RemoteEngine {
 	var pinyinMode: Bool { view.mode == 1 }
 	var usesPinyin: Bool { view.mode == 1 }
 	var calculating: Bool { view.phase == 6 }
-	var privateEditing: Bool { editingManualPhrase || calculating }
+	var showingCalendar: Bool { view.phase == 7 }
+	var privateEditing: Bool { editingManualPhrase || calculating || showingCalendar }
 	var searchingUnicode: Bool { view.phase == 3 }
 	var collectingPhrase: Bool { [2, 4, 5].contains(view.phase) }
 	var selectedIndex: Int { page * Self.pageSize + (view.rows.firstIndex(where: \.selected) ?? 0) }

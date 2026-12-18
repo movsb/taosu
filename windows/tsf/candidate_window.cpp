@@ -1,6 +1,8 @@
 #include "candidate_window.h"
 #include "text.h"
 #include <algorithm>
+#include <sstream>
+#include <cwchar>
 namespace taosu::win {
 namespace {
 std::atomic<unsigned> live_windows{0};
@@ -23,7 +25,7 @@ void fill(HDC dc, RECT rect, COLORREF color) {
 	DeleteObject(brush);
 }
 std::wstring header(const CandidateView &view) {
-	if (view.calculating) return wide(view.composition);
+	if (view.calculating || view.showing_calendar) return wide(view.composition);
 	auto value = !view.shows_header()
 					 ? std::wstring{}
 					 : std::wstring(L"造词 [") +
@@ -76,7 +78,8 @@ int CandidateWindow::scale(int value) const {
 	return MulDiv(value, static_cast<int>(dpi_ ? dpi_ : 96), 96);
 }
 int CandidateWindow::header_rows() const {
-	return view_.shows_header() ? 1 : 0;
+	if (!view_.shows_header()) return 0;
+	return 1 + static_cast<int>(std::count(view_.composition.begin(), view_.composition.end(), u'\n'));
 }
 void CandidateWindow::update_fonts() {
 	auto dpi = GetDpiForWindow(window_);
@@ -159,8 +162,13 @@ void CandidateWindow::update(CandidateView view, RECT caret) {
 	}
 	int width = left_width + (hint_width ? scale(12) + hint_width : 0) +
 				(name_width ? scale(12) + name_width : 0);
-	width = std::max(width, measure(header(view_), font_));
+	std::wistringstream header_lines(header(view_));
+	std::wstring header_line;
+	while (std::getline(header_lines, header_line))
+		width = std::max(width, measure(header_line, header_rows() > 1 ? annotation_font_ : font_));
 	width = std::max(width, measure(wide(view_.notice), font_)) + scale(16);
+	if (header_rows() > 1)
+		width = std::max(width, 7 * (measure(L"00", annotation_font_) + scale(6)) + scale(16));
 	width = std::max(width, scale(24));
 	SelectObject(dc, old);
 	ReleaseDC(window_, dc);
@@ -280,9 +288,34 @@ void CandidateWindow::paint() {
 		hint_width = std::max(hint_width, measure(wide(row.hint.substr(0, tab)),
 												  annotation_font_));
 	}
-	if (header_rows())
-		text({padding, inset_, rect.right - padding, inset_ + row_height_},
-			 header(view_), font_, primary);
+	if (header_rows()) {
+		std::wistringstream lines(header(view_));
+		std::wstring line;
+		SYSTEMTIME today{};
+		GetLocalTime(&today);
+		int y = inset_, row = 0;
+		int cell_width = (rect.right - 2 * padding) / 7;
+		while (std::getline(lines, line)) {
+			if (header_rows() == 1 || row == 0) {
+				text({padding, y, rect.right - padding, y + row_height_}, line, font_, primary, header_rows() > 1 ? DT_CENTER : DT_LEFT);
+			} else {
+				for (int column = 0; column < 7; ++column) {
+					std::wstring cell;
+					if (row == 1) {
+						if (static_cast<size_t>(column * 2) < line.size()) cell = line.substr(column * 2, 1);
+					} else if (static_cast<size_t>(column * 3) < line.size()) {
+						cell = line.substr(column * 3, 2);
+					}
+					bool selected = row > 1 && cell.find_first_not_of(L" ") != std::wstring::npos &&
+						std::wcstol(cell.c_str(), nullptr, 10) == today.wDay;
+					text({padding + column * cell_width, y, padding + (column + 1) * cell_width, y + row_height_},
+						cell, annotation_font_, selected ? primary : secondary, DT_RIGHT);
+				}
+			}
+			y += row_height_;
+			++row;
+		}
+	}
 	for (size_t i = 0; i < view_.rows.size(); ++i) {
 		const auto &row = view_.rows[i];
 		int y = inset_ + static_cast<int>(i + header_rows()) * row_height_;
