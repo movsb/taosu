@@ -9,10 +9,11 @@ import (
 	"strings"
 
 	"taosu/internal/calculator"
+	"taosu/internal/clipboard"
 )
 
 func printResult(expression string, output io.Writer, memory *calculator.Memory) error {
-	result, err := memory.Evaluate(expression)
+	result, err := memory.Evaluate(expression, clipboard.ReadText)
 	if err != nil {
 		return err
 	}

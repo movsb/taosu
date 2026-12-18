@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"taosu/internal/calculator"
+	"taosu/internal/clipboard"
 )
 
 type calculationState struct {
@@ -142,7 +143,7 @@ func (s *Session) updateCalculation() {
 	if strings.TrimSpace(s.calculation.expression) == "" {
 		return
 	}
-	result, err := s.answers.Evaluate(s.calculation.expression)
+	result, err := s.answers.Evaluate(s.calculation.expression, clipboard.ReadText)
 	if err != nil {
 		s.calculation.error = err.Error()
 		s.calculation.incomplete = calculator.IsIncomplete(err)

@@ -23,11 +23,11 @@ type Memory struct {
 
 // Evaluate previews an expression against the last confirmed answer.
 // A successful evaluation does not replace ans until Store is called.
-func (m *Memory) Evaluate(expression string) (Result, error) {
+func (m *Memory) Evaluate(expression string, clipboard ...func() (string, error)) (Result, error) {
 	m.mu.RLock()
 	previous := m.answer
 	m.mu.RUnlock()
-	return evaluate(expression, previous)
+	return evaluate(expression, previous, clipboard...)
 }
 
 // Store remembers a confirmed expression and its numeric value, preserving precision.

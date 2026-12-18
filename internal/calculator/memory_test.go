@@ -1,7 +1,9 @@
 package calculator
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -133,5 +135,63 @@ func TestMemoryHistory(t *testing.T) {
 	memory.Store("1/0", Result{})
 	if memory.History()[0] != "14" || len(memory.History()) != 10 {
 		t.Fatal(memory.History())
+	}
+}
+
+func TestMemoryClipboard(t *testing.T) {
+	var memory Memory
+	for _, test := range []struct{ text, expression, want string }{
+		{" 12.5\n", "clip*2", "25"},
+		{"-0xff", "clip+1", "-254"},
+		{"0o377", "clip", "255"},
+		{"0b11", "clip", "3"},
+		{"1e-3", "clip*1000", "1"},
+		{".25", "clip", "0.25"},
+	} {
+		reads := 0
+		result, err := memory.Evaluate(test.expression, func() (string, error) {
+			reads++
+			return test.text, nil
+		})
+		if err != nil || result.Decimal != test.want || reads != 1 {
+			t.Fatal(test, result, err, reads)
+		}
+	}
+	reads := 0
+	result, err := memory.Evaluate("clip-clip", func() (string, error) {
+		reads++
+		return strconv.Itoa(reads), nil
+	})
+	if err != nil || result.Decimal != "0" || reads != 1 {
+		t.Fatal(result, err, reads)
+	}
+	memory.Evaluate("1+2", func() (string, error) {
+		t.Fatal("read clipboard without clip")
+		return "", nil
+	})
+	for _, text := range []string{"", "hello", "1+2", "ans", "clip", "sqrt(4)", "1/3", "'a'", strings.Repeat("9", MaxInput+1)} {
+		if _, err := memory.Evaluate("clip", func() (string, error) { return text, nil }); err == nil {
+			t.Fatal("accepted clipboard content", text)
+		}
+	}
+	for _, prefix := range []string{"c", "cl", "cli"} {
+		if _, err := memory.Evaluate(prefix); !IsIncomplete(err) {
+			t.Fatal(prefix, err)
+		}
+	}
+	if _, err := memory.Evaluate("clip"); err == nil {
+		t.Fatal("missing clipboard reader accepted")
+	}
+	if _, err := memory.Evaluate("clip", func() (string, error) { return "", fmt.Errorf("denied") }); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatal(err)
+	}
+	result, err = memory.Evaluate("clip", func() (string, error) { return "0.1", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory.Store("clip", result)
+	result, err = memory.Evaluate("ans*10")
+	if err != nil || result.Decimal != "1" || result.Approximate {
+		t.Fatal(result, err)
 	}
 }

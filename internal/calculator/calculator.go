@@ -58,7 +58,7 @@ func Evaluate(expression string) (Result, error) {
 	return evaluate(expression, nil)
 }
 
-func evaluate(expression string, previous *answer) (Result, error) {
+func evaluate(expression string, previous *answer, clipboard ...func() (string, error)) (Result, error) {
 	if len(expression) > MaxInput {
 		return Result{}, fmt.Errorf("表达式最多 %d 字节", MaxInput)
 	}
@@ -79,6 +79,9 @@ func evaluate(expression string, previous *answer) (Result, error) {
 		return Result{}, &syntaxError{cause: fmt.Errorf("错误：%w", err), incomplete: incomplete}
 	}
 	e := evaluator{end: token.Pos(len(strings.TrimRight(expression, " \t\r\n")) + 1), answer: previous}
+	if len(clipboard) > 0 {
+		e.clipboard = clipboard[0]
+	}
 	value, err := e.evaluate(node, 0)
 	if err != nil {
 		return Result{}, err
@@ -118,6 +121,8 @@ func baseString(value *big.Int, base int, prefix string) string {
 }
 
 type evaluator struct {
+	clipboard   func() (string, error)
+	clip        *big.Rat
 	answer      *answer
 	end         token.Pos
 	approximate bool
@@ -132,6 +137,34 @@ func (e *evaluator) evaluate(node ast.Expr, depth int) (*big.Rat, error) {
 	case *ast.Ident:
 		var constant float64
 		switch n.Name {
+		case "clip":
+			if e.clip != nil {
+				return new(big.Rat).Set(e.clip), nil
+			}
+			if e.clipboard == nil {
+				return nil, fmt.Errorf("当前环境无法读取剪贴板")
+			}
+			text, err := e.clipboard()
+			if err != nil {
+				return nil, fmt.Errorf("读取剪贴板失败：%w", err)
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return nil, fmt.Errorf("剪贴板中没有文本数值")
+			}
+			if len(text) > MaxInput {
+				return nil, fmt.Errorf("剪贴板数值过长")
+			}
+			node, err := parser.ParseExpr(text)
+			if err != nil || !clipboardNumber(node) {
+				return nil, fmt.Errorf("剪贴板内容不是数值")
+			}
+			value, err := (&evaluator{}).evaluate(node, 0)
+			if err != nil {
+				return nil, fmt.Errorf("剪贴板数值无效：%w", err)
+			}
+			e.clip = value
+			return new(big.Rat).Set(value), nil
 		case "ans":
 			if e.answer == nil {
 				return nil, fmt.Errorf("还没有上一次确认的计算结果")
@@ -143,6 +176,9 @@ func (e *evaluator) evaluate(node ast.Expr, depth int) (*big.Rat, error) {
 		case "e":
 			constant = math.E
 		default:
+			if strings.HasPrefix("clip", n.Name) {
+				return nil, &syntaxError{cause: fmt.Errorf("请补全 clip"), incomplete: n.End() == e.end}
+			}
 			if strings.HasPrefix("ans", n.Name) {
 				return nil, &syntaxError{cause: fmt.Errorf("请补全 ans"), incomplete: n.End() == e.end}
 			}
@@ -407,4 +443,16 @@ func power(base *big.Rat, exponent *big.Int) (*big.Rat, error) {
 		}
 	}
 	return result, nil
+}
+
+// Clipboard content is data: accept a signed numeric literal, never an expression.
+func clipboardNumber(node ast.Expr) bool {
+	if unary, ok := node.(*ast.UnaryExpr); ok {
+		if unary.Op != token.ADD && unary.Op != token.SUB {
+			return false
+		}
+		node = unary.X
+	}
+	literal, ok := node.(*ast.BasicLit)
+	return ok && (literal.Kind == token.INT || literal.Kind == token.FLOAT)
 }
