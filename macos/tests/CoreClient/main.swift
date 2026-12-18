@@ -55,6 +55,12 @@ while results.view?.busy == true {
 }
 check(results.view?.rows.contains(where: { $0.text == "😀" }) == true, "Unicode query page")
 _ = try client.request(.discard, session: first)
+let dateCandidates = try type("zd", session: first)
+check(dateCandidates.view?.phase == 8 && dateCandidates.view?.rows.count == 3, "date candidates use independent phase")
+let dateTimeCandidates = try type("t", session: first)
+check(dateTimeCandidates.view?.composition == "zdt" && dateTimeCandidates.view?.rows.first?.text.hasPrefix(dateCandidates.view!.rows[0].text) == true, "date extends to datetime")
+let dateTimeText = dateTimeCandidates.view!.rows[0].text
+check(try client.request(.handle, session: first, event: CoreEvent(key: .enter)).commit == dateTimeText, "datetime commit")
 let calculation = try type("z=pow(2, 3)", session: first)
 check(calculation.view?.phase == 6 && calculation.view?.rows.first?.text == "8", "live calculator function result")
 check(calculation.view?.composition == "z= pow(2, 3)│", "calculator cursor decoding")

@@ -1,5 +1,5 @@
-// Package calendar formats a month for display in a monospace candidate panel.
-package calendar
+// Package datetime provides local date/time candidates and month calendars.
+package datetime
 
 import (
 	"fmt"
@@ -27,3 +27,14 @@ func Month(now time.Time) string {
 	}
 	return text.String()
 }
+
+// Calendar keeps month navigation independent of input methods and dictionaries.
+type Calendar struct{ month time.Time }
+
+func NewCalendar(now time.Time) Calendar {
+	return Calendar{month: time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())}
+}
+
+func (c *Calendar) MoveMonth(delta int) { c.month = c.month.AddDate(0, delta, 0) }
+func (c Calendar) Text() string         { return Month(c.month) }
+func (c Calendar) Month() time.Time     { return c.month }

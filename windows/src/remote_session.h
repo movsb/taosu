@@ -8,7 +8,7 @@ namespace taosu {
 class RemoteSession {
 public:
 	using View = CandidateView;
-	enum class Phase : uint8_t { Normal, EditingPhrase, ChoosingReading, UnicodeSearch, ExternalWords, ExternalReading, Calculation, CalendarDisplay };
+	enum class Phase : uint8_t { Normal, EditingPhrase, ChoosingReading, UnicodeSearch, ExternalWords, ExternalReading, Calculation, CalendarDisplay, DateTimeSelection };
 	RemoteSession(std::filesystem::path installation, std::filesystem::path user);
 	explicit RemoteSession(CoreEndpoint endpoint);
 	~RemoteSession();

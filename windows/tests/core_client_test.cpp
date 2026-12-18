@@ -53,6 +53,12 @@ int client_main(int argc, char **argv) {
 		CHECK(second.view().composition.empty());
 		CHECK(first.wants_event({Key::Space}));
 		CHECK(first.handle({Key::Space}).commit == u"你");
+		type(first, "zd");
+		CHECK(first.phase() == RemoteSession::Phase::DateTimeSelection && first.view().selecting_datetime);
+		CHECK(first.view().rows.size() == 3 && first.document_composition().empty());
+		type(first, "t"); CHECK(first.view().composition == u"zdt");
+		auto date_time = first.view().rows[0].text;
+		CHECK(first.handle({Key::Enter}).commit == date_time);
 		type(first, "z=pow(2, 3)");
 		CHECK(first.phase() == RemoteSession::Phase::Calculation && first.view().calculating);
 		CHECK(first.view().shows_header() && first.view().composition == u"z= pow(2, 3)│");

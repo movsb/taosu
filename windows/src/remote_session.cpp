@@ -88,7 +88,7 @@ void RemoteSession::connect() {
 void RemoteSession::apply(const CoreResponse &response) {
 	if (response.view) view_ = *response.view;
 	marked_ = response.marked_text; phase_ = static_cast<Phase>(response.phase); mode_ = response.mode; view_bytes_ = response.view_bytes;
-	if (!view_.editing_phrase && !view_.calculating && !view_.showing_calendar) view_.composition = marked_;
+	if (!view_.editing_phrase && !view_.calculating && !view_.showing_calendar && !view_.selecting_datetime) view_.composition = marked_;
 }
 void RemoteSession::failed(const std::exception &error) {
 	if (dynamic_cast<const CoreRequestError *>(&error)) { view_.notice = error.what(); return; }
@@ -135,5 +135,5 @@ void RemoteSession::delete_phrase(const std::u16string &word, const std::string 
 	try { CoreRequest r; r.operation = CoreOperation::Exclude; r.word = to_utf8(word); r.code = code; (void)invoke(r); }
 	catch (const std::exception &error) { failed(error); }
 }
-std::u16string RemoteSession::document_composition() const { return view_.editing_phrase || view_.calculating || view_.showing_calendar ? std::u16string{} : marked_; }
+std::u16string RemoteSession::document_composition() const { return view_.editing_phrase || view_.calculating || view_.showing_calendar || view_.selecting_datetime ? std::u16string{} : marked_; }
 } // namespace taosu

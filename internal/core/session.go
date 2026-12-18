@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"taosu/internal/calculator"
+	"taosu/internal/datetime"
 )
 
 type Phase uint8
@@ -21,6 +22,7 @@ const (
 	ExternalReading
 	Calculation
 	CalendarDisplay
+	DateTimeSelection
 )
 
 type SessionView struct {
@@ -98,7 +100,8 @@ type Session struct {
 	queries                      Queries
 	phase                        Phase
 	phrase, notice, unicodeQuery string
-	calendar                     calendarState
+	calendar                     datetime.Calendar
+	dateTime                     datetime.Selection
 	calculation                  calculationState
 	answers                      *calculator.Memory
 	selected                     int
@@ -139,7 +142,8 @@ func (s *Session) resetCollection() {
 	s.generation++
 	s.pending = false
 	s.calculation = calculationState{}
-	s.calendar = calendarState{}
+	s.calendar = datetime.Calendar{}
+	s.dateTime = datetime.Selection{}
 	s.phase, s.phrase, s.unicodeQuery = Normal, "", ""
 	s.choices, s.extraReadings, s.readings, s.selected = nil, nil, readingOptions{}, 0
 }
@@ -216,7 +220,7 @@ func (s *Session) View() SessionView {
 	switch s.phase {
 	case ChoosingReading, ExternalReading:
 		selected, total = s.selected, s.readings.count
-	case UnicodeSearch, ExternalWords, Calculation:
+	case UnicodeSearch, ExternalWords, Calculation, DateTimeSelection:
 		selected, total = s.selected, len(s.choices)
 	}
 	if s.phase == UnicodeSearch {
@@ -235,7 +239,10 @@ func (s *Session) View() SessionView {
 		}
 	}
 	if s.phase == CalendarDisplay {
-		v.Composition, v.MarkedText, v.Notice = s.calendar.text, "\u200b", ""
+		v.Composition, v.MarkedText, v.Notice = s.calendar.Text(), "\u200b", ""
+	}
+	if s.phase == DateTimeSelection {
+		v.Composition, v.MarkedText = s.dateTime.Prefix(), "\u200b"
 	}
 	v.Page, v.Total = selected/PageSize, total
 	for i := v.Page * PageSize; i < total && i < (v.Page+1)*PageSize; i++ {
@@ -243,7 +250,7 @@ func (s *Session) View() SessionView {
 		switch s.phase {
 		case ChoosingReading, ExternalReading:
 			text = s.readings.at(i)
-		case UnicodeSearch, ExternalWords, Calculation:
+		case UnicodeSearch, ExternalWords, Calculation, DateTimeSelection:
 			text, hint = s.choices[i].Text, s.choices[i].Hint
 		default:
 			text, hint = e.Candidates()[i].Text, e.Candidates()[i].Hint
@@ -347,12 +354,22 @@ func (s *Session) Handle(event Event) Result {
 		return s.handleEditing(event)
 	case UnicodeSearch, ExternalWords:
 		return s.handleQuery(event)
+	case DateTimeSelection:
+		return s.handleDateTime(event)
 	case CalendarDisplay:
 		return s.handleCalendar(event)
 	case Calculation:
 		return s.handleCalculation(event)
 	}
 	if !event.Shortcut && !event.CapsLock && event.Key == Text {
+		if e.Mode() != English && e.Code() == "z" && (event.Text == "d" || event.Text == "t") {
+			kind := datetime.Date
+			if event.Text == "t" {
+				kind = datetime.Time
+			}
+			s.showDateTime(kind)
+			return Result{Handled: true}
+		}
 		if e.Mode() != English && e.Code() == "z" && event.Text == "c" {
 			s.showCalendar()
 			return Result{Handled: true}

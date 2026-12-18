@@ -20,6 +20,7 @@ struct CandidateView {
 	bool editing_phrase = false;
 	bool calculating = false;
 	bool showing_calendar = false;
+	bool selecting_datetime = false;
 	bool shows_header() const { return calculating || showing_calendar || editing_phrase || !phrase.empty(); }
 	bool has_content() const {
 		return shows_header() || !rows.empty() || !notice.empty();

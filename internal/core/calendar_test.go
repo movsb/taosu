@@ -2,6 +2,7 @@ package core
 
 import (
 	"strings"
+	"taosu/internal/datetime"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func TestCalendarMonthNavigation(t *testing.T) {
 	s := NewSession(nil, nil, nil)
 	defer s.Close()
 	sessionText(s, "zc")
-	s.calendar.month = time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)
+	s.calendar = datetime.NewCalendar(time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))
 	for _, step := range []struct {
 		key   Key
 		title string
@@ -54,7 +55,7 @@ func TestCalendarMonthNavigation(t *testing.T) {
 	s.Handle(Event{Key: Escape})
 	sessionText(s, "zc")
 	now := time.Now()
-	if s.calendar.month.Year() != now.Year() || s.calendar.month.Month() != now.Month() {
+	if s.calendar.Month().Year() != now.Year() || s.calendar.Month().Month() != now.Month() {
 		t.Fatal("did not reopen current month", s.View())
 	}
 }

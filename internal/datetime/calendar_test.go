@@ -1,4 +1,4 @@
-package calendar
+package datetime
 
 import (
 	"strings"
