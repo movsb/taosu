@@ -262,6 +262,7 @@ void CandidateWindow::paint() {
 					  align);
 	};
 	int padding = scale(8);
+	bool calculation_result = view_.calculating && view_.composition != u"z=";
 	int hint_width = 0, left_width = 0;
 	bool columns = false;
 	auto measure = [&](const std::wstring &value, HFONT font) {
@@ -287,14 +288,14 @@ void CandidateWindow::paint() {
 		int y = inset_ + static_cast<int>(i + header_rows()) * row_height_;
 		auto color = row.selected ? primary : secondary;
 		auto number = std::to_wstring(i + 1);
-		if (view_.calculating) number = row.selected ? L"›" : L" ";
+		if (view_.calculating) number = calculation_result ? L"" : (row.selected ? L"›" : L" ");
 		text({padding, y, padding + number_width_, y + row_height_},
 			 number, annotation_font_, secondary);
 		int hint_start = columns ? padding + left_width + scale(12)
 								 : rect.right - padding - hint_width;
 		int word_right =
 			row.hint.empty() ? rect.right - padding : hint_start - scale(12);
-		text({padding + number_width_, y, word_right, y + row_height_},
+		text({calculation_result ? padding : padding + number_width_, y, word_right, y + row_height_},
 			 wide(row.text), font_, color);
 		auto tab = row.hint.find('\t');
 		text({hint_start, y,

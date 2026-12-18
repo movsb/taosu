@@ -243,6 +243,7 @@ class TaosuInputController: IMKInputController {
         let visible = engine.visibleCandidates
 		guard !visible.isEmpty || engine.privateEditing else { panel?.orderOut(nil); return }
         let start = page * RemoteEngine.pageSize
+		let calculationResult = engine.calculating && code != "z="
         let text = NSMutableAttributedString(string: "")
         let wordFont = NSFont.systemFont(ofSize: 13)
         let numberFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -284,7 +285,7 @@ class TaosuInputController: IMKInputController {
             let rowStart = text.length
 			var prefix = "\(index + 1) "
 			if engine.calculating {
-				prefix = start + index == engine.selectedIndex ? "› " : "  "
+				prefix = calculationResult ? "" : (start + index == engine.selectedIndex ? "› " : "  ")
 			}
 			let number = NSAttributedString(string: prefix, attributes: numberAttributes)
             text.append(number)

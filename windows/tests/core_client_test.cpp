@@ -65,7 +65,7 @@ int client_main(int argc, char **argv) {
 		CHECK(first.view().composition == u"z= │pow(2, 4)");
 		first.handle({Key::Text, '\x05', true});
 		CHECK(first.view().composition == u"z= pow(2, 4)│");
-		first.handle({Key::Down}); CHECK(first.handle({Key::Enter}).commit == u"0x10");
+		first.handle({Key::Tab}); CHECK(first.handle({Key::Enter}).commit == u"0x10");
 		type(second, "z=ans*2");
 		CHECK(second.view().rows[0].text == u"32" && second.handle({Key::Enter}).commit == u"32");
 		type(first, "z="); CHECK(first.view().rows.empty());

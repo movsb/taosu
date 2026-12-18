@@ -25,12 +25,13 @@ const (
 // Floating-point results use the shortest float64 decimal representation.
 // Approximate marks display rounding or floating-point function evaluation.
 // Fraction preserves the exact value when available, even if Decimal is rounded.
-// Floating-point function results have no exact Fraction, Hex, or Binary.
-// Hex and Binary are set for exact integers.
+// Floating-point function results have no exact Fraction, Hex, Octal, or Binary.
+// Hex, Octal and Binary are set for exact integers.
 type Result struct {
 	Decimal     string
 	Fraction    string
 	Hex         string
+	Octal       string
 	Binary      string
 	Approximate bool
 	answer      *answer
@@ -96,6 +97,7 @@ func evaluate(expression string, previous *answer) (Result, error) {
 		result.Decimal = integer.String()
 		result.Hex = baseString(integer, 16, "0x")
 		result.Binary = baseString(integer, 2, "0b")
+		result.Octal = baseString(integer, 8, "0o")
 		return result, nil
 	}
 	result.Decimal = strings.TrimRight(strings.TrimRight(value.FloatString(16), "0"), ".")
