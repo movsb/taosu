@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-./scripts/build-macos.sh
+cd "$(dirname "$0")/../.."
+./scripts/build/build-macos.sh
 destination="$HOME/Library/Input Methods/桃酥.app"
 if [ -e "$destination" ]; then
-	echo '输入法已安装，请运行 ./scripts/reload-macos.sh 更新。' >&2
+	echo '输入法已安装，请运行 ./scripts/deploy/reload-macos.sh 更新。' >&2
 	exit 1
 fi
 mkdir -p "$HOME/Library/Input Methods"

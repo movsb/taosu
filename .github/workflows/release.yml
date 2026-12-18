@@ -38,7 +38,7 @@ jobs:
       - name: 构建并测试 macOS ARM64
         run: |
           test "$(uname -m)" = arm64
-          ./scripts/build-macos.sh
+          ./scripts/build/build-macos.sh
       - name: 设置版本并打包
         env:
           TAG: ${{ github.ref_name }}
@@ -75,8 +75,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Go 测试失败' }
       - name: 构建并检查 Windows x64
         run: |
-          ./scripts/build-windows.ps1 -Architecture x64
-          ./scripts/smoke-windows.ps1 -PackageDirectory build/windows-x64
+          ./scripts/build/build-windows.ps1 -Architecture x64
+          ./scripts/tests/smoke-windows.ps1 -PackageDirectory build/windows-x64
       - name: 打包
         env:
           TAG: ${{ github.ref_name }}

@@ -4,7 +4,7 @@
 
 # 本地构建
 
-- 修改会影响桃酥运行的代码或资源后，主动运行 `./scripts/reload-macos.sh` 重新构建并加载本机已安装的输入法，确认结果后再汇报。未安装时运行 `./scripts/build-macos.sh` 验证构建。仅修改文档时无需重建。
+- 修改会影响桃酥运行的代码或资源后，主动运行 `./scripts/deploy/reload-macos.sh` 重新构建并加载本机已安装的输入法，确认结果后再汇报。未安装时运行 `./scripts/build/build-macos.sh` 验证构建。仅修改文档时无需重建。
 
 # 代码规范
 

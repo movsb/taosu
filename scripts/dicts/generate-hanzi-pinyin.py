@@ -9,7 +9,7 @@ import unicodedata
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('source', type=pathlib.Path)
 args = parser.parse_args()
-root = pathlib.Path(__file__).resolve().parent.parent
+root = pathlib.Path(__file__).resolve().parents[2]
 characters = set()
 for path in (root / 'dicts/internal/characters').glob('wubi*.txt'):
 	for line in path.read_text().splitlines():

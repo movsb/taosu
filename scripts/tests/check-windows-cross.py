@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import uuid
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def guid_initializer(value):
@@ -104,7 +104,7 @@ def main():
 
 def package_preview(architecture, binaries):
 	go_arch = "amd64" if architecture == "x64" else "arm64"
-	subprocess.run(["bash", str(ROOT / "scripts/build-windows.sh"), go_arch], cwd=ROOT, check=True)
+	subprocess.run(["bash", str(ROOT / "scripts/build/build-windows.sh"), go_arch], cwd=ROOT, check=True)
 	query_package = ROOT / f"build/windows-{go_arch}"
 	with tempfile.TemporaryDirectory(prefix=".windows-preview-", dir=ROOT / "build") as temporary:
 		stage=Path(temporary)/f"taosu-windows-{architecture}-preview"
@@ -129,7 +129,7 @@ def package_preview(architecture, binaries):
 		for name in ("Taosu.dll","taosu_cli.exe","taosu_benchmark.exe","taosu_tsf_dll_tests.exe","taosu_language_bar_tests.exe","taosu_core_client_tests.exe","taosu_host_tests.exe"):
 			shutil.copy2(binaries/name,stage/name)
 		for name in ("register-windows.ps1","unregister-windows.ps1","install-windows.ps1","uninstall-windows.ps1","smoke-windows.ps1"):
-			shutil.copy2(ROOT/"scripts"/name,stage/name)
+			shutil.copy2(ROOT/"scripts"/("tests" if name == "smoke-windows.ps1" else "deploy")/name,stage/name)
 		manifest={"architecture":architecture,"experimental":True,"compiler":"Zig cross-check","service":"{8CAD2D91-42DC-4BA2-8EC9-0A76300F5772}"}
 		(stage/"package.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8-sig")
 		(stage/"README.txt").write_text("交叉检查测试包，尚未经过 Windows SDK/MSVC 构建和系统输入验证。\n解压到 Windows 本地目录，在同架构 PowerShell 中先运行 ./smoke-windows.ps1。\n该测试不注册输入法。通过后再依据仓库 Windows 文档进行系统输入测试。\n",encoding="utf-8-sig")

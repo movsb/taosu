@@ -36,7 +36,7 @@ smoke 使用独立临时数据验证原生适配、DLL、语言栏、服务发�
 ### 在 Mac 上验证
 
 ```bash
-./scripts/test.sh
+./scripts/tests/test.sh
 cmake -S windows -B build/windows-core -DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_CXX_FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 cmake --build build/windows-core
@@ -53,8 +53,8 @@ ctest --test-dir build/windows-core --output-on-failure
 mkdir -p build/windows-sdk-headers
 curl -fL -o build/windows-sdk-headers/msctf.h https://raw.githubusercontent.com/microsoft/win32metadata/main/generation/WinSDK/RecompiledIdlHeaders/um/msctf.h
 curl -fL -o build/windows-sdk-headers/ctfutb.h https://raw.githubusercontent.com/microsoft/win32metadata/main/generation/WinSDK/RecompiledIdlHeaders/um/ctfutb.h
-python3 scripts/check-windows-cross.py --arch x64 --package
-python3 scripts/check-windows-cross.py --arch arm64 --package
+python3 scripts/tests/check-windows-cross.py --arch x64 --package
+python3 scripts/tests/check-windows-cross.py --arch arm64 --package
 ```
 
 输出为 `build/taosu-windows-<架构>-preview.zip`。脚本检查 PE 架构和 SHA-256，Mac 上不执行或注册 Windows 程序。`build-windows.sh amd64|arm64` 仅生成 Go 核心、查询程序和资源，不含 TSF DLL。
@@ -64,19 +64,19 @@ python3 scripts/check-windows-cross.py --arch arm64 --package
 需要 Visual Studio 的 C++ 桌面开发、目标 MSVC/SDK、CMake 和 Go：
 
 ```powershell
-./scripts/build-windows.ps1 -Architecture x64
-./scripts/build-windows.ps1 -Architecture ARM64
+./scripts/build/build-windows.ps1 -Architecture x64
+./scripts/build/build-windows.ps1 -Architecture ARM64
 ```
 
 默认 Release，运行原生适配与接口测试后打包。无 Go 时可复用同架构 Go 产物：
 
 ```powershell
-./scripts/build-windows.ps1 -Architecture ARM64 -CoreExecutable C:\Taosu\TaosuCore.exe -QueryExecutable C:\Taosu\TaosuQuery.exe
+./scripts/build/build-windows.ps1 -Architecture ARM64 -CoreExecutable C:\Taosu\TaosuCore.exe -QueryExecutable C:\Taosu\TaosuQuery.exe
 ```
 
 脚本核对两个 Go 程序的 PE 架构。打包后运行 `smoke-windows.ps1` 验证实际服务联动。新版完整 MSVC 构建、安装回退及手动更新流程仍需端到端验收；旧 C++ 核心的 MSVC 测试结果不能代替新版验证。
 
-在源码目录手动执行 `./scripts/reload-windows.ps1 -Architecture x64`（ARM64 使用 `-Architecture ARM64`）重新构建并安装；语言栏不提供构建入口。日志在 `%LOCALAPPDATA%\Taosu\logs\reload.log`，同架构使用命名互斥锁避免并行更新。
+在源码目录手动执行 `./scripts/deploy/reload-windows.ps1 -Architecture x64`（ARM64 使用 `-Architecture ARM64`）重新构建并安装；语言栏不提供构建入口。日志在 `%LOCALAPPDATA%\Taosu\logs\reload.log`，同架构使用命名互斥锁避免并行更新。
 
 ## 调试与性能
 

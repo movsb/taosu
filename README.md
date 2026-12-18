@@ -30,7 +30,7 @@
 也可以通过源码安装，先按[开发文档](docs/development.md#构建与运行)准备构建工具，然后在项目目录执行：
 
 ```bash
-./scripts/install-macos.sh
+./scripts/deploy/install-macos.sh
 ```
 
 安装完成后：
@@ -217,7 +217,7 @@ Escape 或 Backspace 返回原编码，不保存；修改编码会取消本次�
 macOS 从源码安装的版本，在源码目录手动执行：
 
 ```bash
-./scripts/reload-macos.sh
+./scripts/deploy/reload-macos.sh
 ```
 
 脚本会测试、构建、安装并重启输入法，无需注销；失败时尝试恢复原版本。开始前先完成正在输入的编码，输出显示在终端。输入法菜单不提供构建入口，工具要求见[开发文档](docs/development.md#构建与运行)。

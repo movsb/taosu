@@ -8,7 +8,7 @@ import urllib.request
 
 
 def build_notices(destination, offline=False):
-	root = pathlib.Path(__file__).resolve().parent.parent
+	root = pathlib.Path(__file__).resolve().parents[2]
 	manifest = json.loads((root / 'licenses/sources.json').read_text(encoding='utf-8'))
 	cache = root / 'build/license-cache'
 	cache.mkdir(parents=True, exist_ok=True)

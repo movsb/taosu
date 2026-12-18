@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 destination="$HOME/Library/Input Methods/桃酥.app"
 installed="$destination"
 if [ ! -d "$installed" ]; then
-	echo '请先运行 ./scripts/install-macos.sh 安装并在系统设置添加「桃酥」。' >&2
+	echo '请先运行 ./scripts/deploy/install-macos.sh 安装并在系统设置添加「桃酥」。' >&2
 	exit 1
 fi
 identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$installed/Contents/Info.plist")
@@ -21,9 +21,9 @@ if ! command -v go >/dev/null 2>&1; then
 	exit 1
 fi
 # Build and verify the complete replacement before interrupting the active IME.
-./scripts/build-macos.sh
+./scripts/build/build-macos.sh
 xcrun swiftc -module-cache-path "$PWD/build/module-cache" \
-	macos/ProcessLifecycle.swift scripts/input-source.swift -o build/input-source
+	macos/ProcessLifecycle.swift scripts/deploy/input-source.swift -o build/input-source
 staging=$(mktemp -d "$HOME/Library/Input Methods/.Taosu-update.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 ditto "build/桃酥.app" "$staging/桃酥.app"

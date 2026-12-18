@@ -1,16 +1,16 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 shopt -s nullglob
 app="$PWD/build/桃酥.app"
 mkdir -p build/module-cache
-./scripts/test.sh
+./scripts/tests/test.sh
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
-xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/generate-menu-icon.swift \
+xcrun swift -module-cache-path "$PWD/build/module-cache" scripts/build/generate-menu-icon.swift \
 	"$app/Contents/Resources/TaosuTemplate.tiff" "$PWD/build/menu-icon-preview.png"
-python3 scripts/build-third-party-notices.py "$app/Contents/Resources/ThirdPartyNotices.txt"
+python3 scripts/build/build-third-party-notices.py "$app/Contents/Resources/ThirdPartyNotices.txt"
 
 xcrun swiftc -O -module-cache-path "$PWD/build/module-cache" \
 	-target "$(uname -m)-apple-macosx13.0" -framework Cocoa -framework InputMethodKit \
@@ -20,7 +20,7 @@ GOCACHE="$PWD/build/go-cache" go build -trimpath -ldflags '-s -w' -o "$app/Conte
 codesign --force --sign - "$app/Contents/MacOS/TaosuCore"
 shasum -a 256 "$app/Contents/MacOS/TaosuCore" | cut -d ' ' -f 1 > "$app/Contents/Resources/CoreVersion.txt"
 
-./scripts/build-taosu-query.sh "$app/Contents/MacOS/TaosuQuery"
+./scripts/build/build-taosu-query.sh "$app/Contents/MacOS/TaosuQuery"
 codesign --force --sign - "$app/Contents/MacOS/TaosuQuery"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
