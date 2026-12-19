@@ -359,3 +359,78 @@ func (s *UserStore) Exclude(word, code string) error {
 	}
 	return appendRecord(filepath.Join(s.Directory, "excluded.txt"), record)
 }
+
+// cleanDictionaryFiles runs once after the initial dictionary has loaded.
+// Validate whole files before filtering, and preserve comments and retained rows.
+func (s *UserStore) cleanDictionaryFiles(internalWords, internalCodes map[string]bool) (bool, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	changed := false
+	for _, name := range []string{"manual", "excluded"} {
+		err := func() error {
+			lock, err := filelock.Acquire(filepath.Join(s.Directory, "tmp", name+".lock"))
+			if err != nil {
+				return err
+			}
+			defer lock.Close()
+			path := filepath.Join(s.Directory, name+".txt")
+			data, err := os.ReadFile(path)
+			if os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if err := readUserRows(strings.NewReader(string(data)), name+".txt", func(word, value string) error {
+				if !validWord(word) {
+					return fmt.Errorf("无效词条")
+				}
+				if name == "manual" {
+					if _, ok := normalizeReading(value); !ok {
+						return fmt.Errorf("无效拼音")
+					}
+				} else if value != "" && !validWubi(value) {
+					return fmt.Errorf("无效五笔编码")
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			var kept strings.Builder
+			removed := false
+			for i, line := range strings.SplitAfter(string(data), "\n") {
+				text := line
+				if i == 0 {
+					text = strings.TrimPrefix(text, "\ufeff")
+				}
+				text = strings.TrimSpace(strings.SplitN(text, "#", 2)[0])
+				fields := strings.SplitN(text, "\t", 2)
+				word := strings.TrimSpace(fields[0])
+				present := internalWords[word]
+				if name == "excluded" && len(fields) == 2 {
+					code := strings.TrimSpace(fields[1])
+					if code != "" {
+						present = internalCodes[word+"\t"+code]
+					}
+				}
+				if word != "" && (name == "manual") == present {
+					removed = true
+					continue
+				}
+				kept.WriteString(line)
+			}
+			if !removed {
+				return nil
+			}
+			if err := AtomicWrite(path, []byte(kept.String())); err != nil {
+				return err
+			}
+			changed = true
+			return nil
+		}()
+		if err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
+}

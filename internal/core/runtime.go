@@ -53,7 +53,7 @@ func NewRuntimeWithDictionaries(resources, directory string, files fs.FS) (*Runt
 		return nil, err
 	}
 	r := &Runtime{Resources: resources, Directory: directory, dictionaryFiles: files, Usage: usage, queue: make(chan struct{}, 1), done: make(chan struct{})}
-	snapshot, err := r.load()
+	snapshot, err := r.load(true)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (r *Runtime) sourceStamp() (string, error) {
 	}
 	return result.String(), nil
 }
-func (r *Runtime) load() (*Snapshot, error) {
+func (r *Runtime) load(cleanup bool) (*Snapshot, error) {
 	stamp, err := r.sourceStamp()
 	if err != nil {
 		return nil, err
@@ -169,6 +169,19 @@ func (r *Runtime) load() (*Snapshot, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	var internalWords, internalCodes map[string]bool
+	if cleanup {
+		internalWords = make(map[string]bool)
+		internalCodes = make(map[string]bool)
+		for _, row := range w {
+			internalCodes[row.text+"\t"+row.code] = true
+		}
+		for _, rows := range [][]dictionaryRow{w, p} {
+			for _, row := range rows {
+				internalWords[row.text] = true
+			}
+		}
 	}
 	userWubi, err := loadOptionalRows(filepath.Join(r.Directory, "wubi.txt"), false)
 	if err != nil {
@@ -202,6 +215,15 @@ func (r *Runtime) load() (*Snapshot, error) {
 	dictionary.standardLevels = levels
 	if after, err := r.sourceStamp(); err != nil || after != stamp {
 		return nil, fmt.Errorf("加载时词库发生变化，请再次手动重新加载词库")
+	}
+	if cleanup {
+		changed, err := r.Usage.cleanDictionaryFiles(internalWords, internalCodes)
+		if err != nil {
+			user.Issues = append(user.Issues, "清理个人词库失败："+err.Error())
+		}
+		if changed {
+			return r.load(false)
+		}
 	}
 	if err := report.Write(filepath.Join(r.Directory, "tmp")); err != nil {
 		user.Issues = append(user.Issues, "无法写入合并报告："+err.Error())
@@ -255,7 +277,7 @@ func (r *Runtime) run(ctx context.Context) {
 		case <-r.queue:
 			r.reloading.Store(true)
 			generation := r.generation.Load()
-			snapshot, err := r.load()
+			snapshot, err := r.load(false)
 			r.mutation.Lock()
 			if generation == r.generation.Load() {
 				if err == nil {
