@@ -121,8 +121,8 @@ func TestUsageRankingAndIdleSave(t *testing.T) {
 	}
 	original := []Candidate{{"工", "", true}, {"拟", "", true}}
 	store.Rank(original, Wubi, "a")
-	if original[0].Text != "工" {
-		t.Fatal("short code reordered")
+	if original[0].Text != "拟" {
+		t.Fatal("short code ignored personal usage")
 	}
 	if err := store.SaveIfDue(time.Now()); err != nil {
 		t.Fatal(err)

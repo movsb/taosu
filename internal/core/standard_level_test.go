@@ -46,7 +46,7 @@ func TestStandardLevelsKeepExactGroupsPhrasesAndStableTies(t *testing.T) {
 	}
 }
 
-func TestRuntimeStandardLevelsOverrideUsageAndReload(t *testing.T) {
+func TestRuntimeUsageOverridesStandardLevelsAndReload(t *testing.T) {
 	resources, directory := t.TempDir(), t.TempDir()
 	metadata := filepath.Join(resources, "dicts", "metadata", "hanzi.tsv")
 	writeFixture(t, metadata, "hanzi\tstandard_level\n甲\t1\n乙\t1\n丙\t2\n丁\t3\n㐂\t9\n")
@@ -69,7 +69,7 @@ func TestRuntimeStandardLevelsOverrideUsageAndReload(t *testing.T) {
 			code = "ni"
 		}
 		values := r.Lookup(mode, code)
-		want := []string{"乙", "甲", "丙", "丁", "㐂", "㐃"}
+		want := []string{"㐂", "丁", "乙", "甲", "丙", "㐃"}
 		if len(values) != len(want) {
 			t.Fatalf("wrong candidate count: %+v", values)
 		}
@@ -80,10 +80,10 @@ func TestRuntimeStandardLevelsOverrideUsageAndReload(t *testing.T) {
 		}
 	}
 	before := r.Snapshot()
-	writeFixture(t, metadata, "甲\t1\n乙\t1\n丙\t2\n丁\t3\n㐂\t1\n")
+	writeFixture(t, metadata, "甲\t2\n乙\t1\n丙\t1\n丁\t3\n㐂\t9\n")
 	r.RequestReload()
 	awaitRuntime(t, func() bool { return r.Snapshot() != before && !r.Busy() })
-	if r.Lookup(Wubi, "aaaa")[0].Text != "㐂" {
+	if got := r.Lookup(Wubi, "aaaa"); got[0].Text != "㐂" || got[3].Text != "丙" || got[4].Text != "甲" {
 		t.Fatal("metadata reload did not change ranking")
 	}
 	before = r.Snapshot()

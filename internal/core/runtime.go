@@ -98,8 +98,8 @@ func (r *Runtime) Lookup(mode Mode, code string) []Candidate {
 			filtered = append(filtered, c)
 		}
 	}
-	r.Usage.Rank(filtered, mode, code)
 	snapshot.Dictionary.rankStandardLevels(filtered)
+	r.Usage.Rank(filtered, mode, code)
 	return filtered
 }
 func (r *Runtime) RequestReload() {

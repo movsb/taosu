@@ -209,7 +209,7 @@ func (s *UserStore) Record(word string) {
 	}
 }
 func (s *UserStore) Rank(candidates []Candidate, mode Mode, code string) {
-	if mode != Pinyin && !(mode == Wubi && len(code) == 4) {
+	if mode != Pinyin && !(mode == Wubi && len(code) >= 1 && len(code) <= 4) {
 		return
 	}
 	s.mu.Lock()

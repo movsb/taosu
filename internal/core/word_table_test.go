@@ -85,3 +85,35 @@ func TestBundledWordTables(t *testing.T) {
 		t.Fatalf("bundled Pinyin: %+v", got)
 	}
 }
+
+func TestSingleCharacterFrequencyForAllWubiCodeLengths(t *testing.T) {
+	for _, merge := range []string{"true", "false"} {
+		t.Run(merge, func(t *testing.T) {
+			resources, directory := t.TempDir(), t.TempDir()
+			writeFixture(t, filepath.Join(directory, "settings.json"), `{"mergePinyinIntoWubi":`+merge+`}`)
+			writeFixture(t, filepath.Join(resources, "dicts/internal/characters/wubi.txt"), "云\tf\n去\tf\n云\tfc\n去\tfc\n云\tfcu\n去\tfcu\n云\tfcuu\n去\tfcuu\n")
+			writeFixture(t, filepath.Join(resources, "dicts/internal/words/words_1.tsv"), "word\tpinyin\tfrequency_rank\tvariants\n云\tyún\t521\t\n去\tqù\t62\t\n")
+			writeFixture(t, filepath.Join(resources, "dicts/metadata/hanzi.tsv"), "云\t1\n去\t1\n")
+			r, err := NewRuntime(resources, directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			check := func(want string) {
+				t.Helper()
+				for _, code := range []string{"f", "fc", "fcu", "fcuu"} {
+					if got := r.Lookup(Wubi, code); len(got) != 2 || got[0].Text != want {
+						t.Fatalf("%s: want %s first, got %+v", code, want, got)
+					}
+				}
+			}
+			check("去")
+			r.Usage.Record("云")
+			check("云")
+			r.Usage.Record("去")
+			check("去")
+			r.Usage.Record("去")
+			check("去")
+		})
+	}
+}

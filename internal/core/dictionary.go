@@ -228,8 +228,10 @@ func (d *Dictionary) Lookup(mode Mode, input string) []Candidate {
 			return ae
 		}
 		weight := func(row dictionaryRow) float64 {
-			if !pinyin && d.merged && (key(row) != query || len(code) == 4) {
-				return d.completionWeights[row.text]
+			if !pinyin {
+				if frequency := d.completionWeights[row.text]; frequency > 0 {
+					return frequency
+				}
 			}
 			return row.weight
 		}

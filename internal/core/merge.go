@@ -60,8 +60,8 @@ func PhraseCode(word string, roots map[rune]string) string {
 }
 
 // MergeDictionary builds a new snapshot without changing the base dictionary.
-// Short exact codes retain their original order; full codes and completions use
-// Pinyin frequency, then original weight/order as stable tie breakers.
+// All Wubi code lengths use Pinyin frequency, then original weight/order
+// as stable tie breakers.
 func MergeDictionary(base *Dictionary, user *UserSnapshot, enabled bool) (*Dictionary, MergeReport) {
 	return mergeDictionaryRows(append([]dictionaryRow(nil), base.wubi...), append([]dictionaryRow(nil), base.pinyin...), user, enabled)
 }

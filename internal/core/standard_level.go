@@ -78,8 +78,8 @@ func loadHanziReadings(files fs.FS) ([]dictionaryRow, error) {
 	return rows, err
 }
 
-// Apply levels after usage ranking, so usage cannot move a rare character ahead
-// of a more common level. Phrase positions and exact/completion groups stay fixed.
+// Apply levels before stable usage ranking, so personal frequency takes priority.
+// This step preserves phrase positions and exact/completion groups.
 func (d *Dictionary) rankStandardLevels(candidates []Candidate) {
 	if len(d.standardLevels) == 0 {
 		return
