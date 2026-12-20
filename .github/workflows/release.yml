@@ -96,11 +96,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*-*
           path: dist
           merge-multiple: true
+      - name: 生成版本更新记录
+        env:
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/build/release-notes.py "$TAG" --repository "$GH_REPO" > dist/notes.md
       - name: 发布 Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,17 +118,9 @@ jobs:
         working-directory: dist
         run: |
           test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 2
-          cat > notes.md <<'NOTES'
-          下载与系统匹配的安装包：macOS ARM64（Apple Silicon，macOS 13+）或 Windows x64（实验版）。
-
-          macOS：解压后将「桃酥.app」放入 ~/Library/Input Methods/，注销并重新登录后，在系统设置的简体中文输入源中添加「桃酥」。此包使用临时签名，未经过 Developer ID 签名及公证。
-
-          外部词库不随包提供；首次启动后自动下载到用户词库目录，并每周检查更新。
-
-          Windows：解压后先运行 smoke-windows.ps1，通过后运行 install-windows.ps1。详细使用方法见仓库 README。
-          NOTES
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" ./*.zip --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" ./*.zip --verify-tag --title "桃酥 $TAG" --notes-file notes.md --generate-notes
+            gh release create "$TAG" ./*.zip --verify-tag --title "桃酥 $TAG" --notes-file notes.md
           fi
