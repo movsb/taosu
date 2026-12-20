@@ -198,66 +198,31 @@ func queryByModeFS(resources, data, code string, pinyin bool, internal fs.FS) (q
 			return queryResponse{}, err
 		}
 	}
-	var unannotated []dictionaryPath
-	for _, source := range sources {
-		hasUnannotated := false
-		err := source.scan(func(line string) {
-			word, reading, ok := externalRow(line)
-			if !ok || excluded[word] {
-				return
-			}
-			if reading == "" {
-				hasUnannotated = true
-				return
-			}
-			for _, variant := range strings.Split(reading, "、") {
-				normal, ok := core.NormalizePinyinReading(variant)
-				if !ok {
-					continue
-				}
-				syllables := strings.Fields(normal)
-				chars := []rune(word)
-				if len(syllables) == len(chars) {
-					for i, char := range chars {
-						key := string(char)
-						if !slices.Contains(allReadings[key], syllables[i]) {
-							allReadings[key] = append(allReadings[key], syllables[i])
-						}
-					}
-				}
-				spelling := phraseCode(word, roots)
-				if pinyin {
-					spelling = strings.Join(syllables, separator)
-				}
-				if spelling != "" && strings.HasPrefix(spelling, code) && (pinyin || !excluded[word+"\t"+spelling]) {
-					matches = append(matches, match{word, spelling == code})
-				}
-			}
-		})
-		if err != nil {
-			return queryResponse{}, err
-		}
-		if hasUnannotated {
-			unannotated = append(unannotated, source)
+	indexed, err := externalIndex(data, sources, internal, roots, allReadings)
+	if err != nil {
+		return queryResponse{}, err
+	}
+	defer indexed.file.Close()
+	allReadings = indexed.metadata.Readings
+	entries, err := indexed.lookup(code, pinyin, separator)
+	if err != nil {
+		return queryResponse{}, err
+	}
+	for _, entry := range entries {
+		if !excluded[entry.word] && (pinyin || !excluded[entry.word+"\t"+entry.code]) {
+			matches = append(matches, match{entry.word, entry.code == code})
 		}
 	}
-	// Word-only sources can still use internal roots and known character readings.
-	for _, source := range unannotated {
-		err := source.scan(func(line string) {
-			word, reading, ok := externalRow(line)
-			if !ok || reading != "" || excluded[word] {
-				return
+	for _, word := range indexed.metadata.Unannotated {
+		if excluded[word] {
+			continue
+		}
+		if pinyin {
+			if matched, exact := matchReadings(word, code, separator, allReadings); matched {
+				matches = append(matches, match{word, exact})
 			}
-			if pinyin {
-				if matched, exact := matchReadings(word, code, separator, allReadings); matched {
-					matches = append(matches, match{word, exact})
-				}
-			} else if spelling := phraseCode(word, roots); spelling != "" && strings.HasPrefix(spelling, code) && !excluded[word+"\t"+spelling] {
-				matches = append(matches, match{word, spelling == code})
-			}
-		})
-		if err != nil {
-			return queryResponse{}, err
+		} else if spelling := phraseCode(word, roots); spelling != "" && strings.HasPrefix(spelling, code) && !excluded[word+"\t"+spelling] {
+			matches = append(matches, match{word, spelling == code})
 		}
 	}
 

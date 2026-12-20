@@ -215,3 +215,26 @@ func TestTSFProbesDoNotMutateInput(t *testing.T) {
 		t.Fatal("English intercepted")
 	}
 }
+
+func TestExternalQueryNoticeMinimumDuration(t *testing.T) {
+	s := NewSession(testRuntime(t), nil, fakeQueries{external: func(context.Context, Mode, string) (ExternalResult, error) {
+		return ExternalResult{Words: []string{"你龘"}}, nil
+	}})
+	defer s.Close()
+	started := time.Now()
+	sessionText(s, "wq*")
+	if view := s.View(); !view.Busy || view.Notice != "正在查询扩展词库…" {
+		t.Fatal(view)
+	}
+	awaitSession(t, s)
+	if elapsed := time.Since(started); elapsed < 500*time.Millisecond {
+		t.Fatalf("query notice disappeared after %v", elapsed)
+	}
+	// A fresh query can be cancelled immediately, including its minimum timer.
+	s.Handle(Event{Key: Escape})
+	sessionText(s, "*")
+	s.Handle(Event{Key: Escape})
+	if view := s.View(); view.Busy || s.Phase() != Normal || view.Notice != "" {
+		t.Fatal(view)
+	}
+}

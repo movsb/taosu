@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"taosu/core/calculator"
@@ -132,6 +133,9 @@ func NewSession(runtime *Runtime, lookup Lookup, queries Queries) *Session {
 }
 func (s *Session) Phase() Phase { return s.phase }
 func (s *Session) resetCollection() {
+	if s.notice == "正在查询扩展词库…" {
+		s.notice = ""
+	}
 	if s.phase == Calculation {
 		s.answers.SaveDraft(s.calculation.expression, s.calculation.cursor)
 	}
@@ -299,6 +303,7 @@ func (s *Session) startQuery(unicode bool) {
 	if !unicode {
 		s.notice = "正在查询扩展词库…"
 	}
+	started := time.Now()
 	go func() {
 		defer cancel()
 		reply := queryReply{generation: generation}
@@ -306,6 +311,17 @@ func (s *Session) startQuery(unicode bool) {
 			reply.candidates, reply.err = s.queries.Unicode(ctx, strings.TrimSpace(query))
 		} else {
 			reply.external, reply.err = s.queries.External(ctx, mode, code)
+			// Keep the query notice readable without delaying cancellation or
+			// adding any extra delay to queries already taking at least 500 ms.
+			if remaining := 500*time.Millisecond - time.Since(started); remaining > 0 {
+				timer := time.NewTimer(remaining)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -317,7 +333,9 @@ func (s *Session) startQuery(unicode bool) {
 	}()
 }
 func (s *Session) Handle(event Event) Result {
-	s.notice = ""
+	if !s.pending || s.notice != "正在查询扩展词库…" {
+		s.notice = ""
+	}
 	s.Poll()
 	e := s.Engine
 	if s.phase == Calculation && calculationControlKey(event) {
