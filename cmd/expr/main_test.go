@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"taosu/internal/calculator"
+	"taosu/core/calculator"
 )
 
 func TestFunctionOutput(t *testing.T) {

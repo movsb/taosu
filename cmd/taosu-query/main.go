@@ -19,9 +19,9 @@ import (
 	"sort"
 	"strings"
 
+	"taosu/core"
+	"taosu/core/unicodesearch"
 	"taosu/dicts"
-	"taosu/internal/core"
-	"taosu/internal/unicodesearch"
 )
 
 type dictionaryPath struct {

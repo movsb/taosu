@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"taosu/internal/core"
-	"taosu/internal/coreservice"
-	"taosu/internal/filelock"
-	wire "taosu/internal/protocol"
+	"taosu/core"
+	"taosu/core/filelock"
+	wire "taosu/core/protocol"
+	"taosu/core/service"
 )
 
 func TestMain(m *testing.M) {
@@ -36,7 +36,7 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	makeProgram := func(name string) coreservice.Program {
+	makeProgram := func(name string) service.Program {
 		dir := filepath.Join(root, name)
 		resources := filepath.Join(dir, "resources")
 		if err := os.MkdirAll(resources, 0700); err != nil {
@@ -46,13 +46,13 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 		if err := os.WriteFile(executable, binary, 0700); err != nil {
 			t.Fatal(err)
 		}
-		return coreservice.Program{Executable: executable, Resources: resources, Query: filepath.Join(dir, "TaosuQuery.exe")}
+		return service.Program{Executable: executable, Resources: resources, Query: filepath.Join(dir, "TaosuQuery.exe")}
 	}
 	if err := core.AtomicWrite(filepath.Join(data, "wubi.txt"), []byte("你\twq\n")); err != nil {
 		t.Fatal(err)
 	}
 	old, next := makeProgram("版本 A"), makeProgram("版本 B")
-	command := func(program coreservice.Program, activate bool) *exec.Cmd {
+	command := func(program service.Program, activate bool) *exec.Cmd {
 		args := []string{"--resources", program.Resources, "--data", data, "--query", program.Query}
 		if activate {
 			args = append(args, "--activate")
@@ -61,9 +61,9 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 		cmd.Env = append(os.Environ(), "TAOSU_TEST_CORE_PROCESS=1", "TAOSU_DISABLE_DICT_UPDATES=1")
 		return cmd
 	}
-	readEndpoint := func() (coreservice.Endpoint, error) {
-		var e coreservice.Endpoint
-		bytes, err := os.ReadFile(coreservice.EndpointPath(data))
+	readEndpoint := func() (service.Endpoint, error) {
+		var e service.Endpoint
+		bytes, err := os.ReadFile(service.EndpointPath(data))
 		if err == nil {
 			err = json.Unmarshal(bytes, &e)
 		}
@@ -83,25 +83,25 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 		if e, err := readEndpoint(); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if client, err := coreservice.Connect(ctx, e.Address, e.Token); err == nil {
+			if client, err := service.Connect(ctx, e.Address, e.Token); err == nil {
 				_, _ = client.Do(ctx, &wire.Request{Operation: wire.Shutdown})
 				client.Close()
 			}
 		}
 		await(func() bool {
-			lock, err := filelock.Acquire(coreservice.LockPath(data))
+			lock, err := filelock.Acquire(service.LockPath(data))
 			if err != nil {
 				return false
 			}
 			lock.Close()
-			_, err = os.Stat(coreservice.EndpointPath(data))
+			_, err = os.Stat(service.EndpointPath(data))
 			return os.IsNotExist(err)
 		})
 		// Windows releases the executable image immediately after the service lock.
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Cleanup(shutdown)
-	activate := func(program coreservice.Program) coreservice.Endpoint {
+	activate := func(program service.Program) service.Endpoint {
 		t.Helper()
 		if output, err := command(program, true).CombinedOutput(); err != nil {
 			t.Fatalf("activate: %v\n%s", err, output)
@@ -113,7 +113,7 @@ func TestActivationReplacesCoreAndClosesOldConnections(t *testing.T) {
 		return e
 	}
 	first := activate(old)
-	client, err := coreservice.Connect(context.Background(), first.Address, first.Token)
+	client, err := service.Connect(context.Background(), first.Address, first.Token)
 	if err != nil {
 		t.Fatal(err)
 	}

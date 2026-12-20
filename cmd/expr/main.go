@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"taosu/internal/calculator"
-	"taosu/internal/clipboard"
+	"taosu/core/calculator"
+	"taosu/core/clipboard"
 )
 
 func printResult(expression string, output io.Writer, memory *calculator.Memory) error {

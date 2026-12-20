@@ -9,8 +9,8 @@ import (
 	"runtime/pprof"
 	"time"
 
+	"taosu/core"
 	"taosu/dicts"
-	"taosu/internal/core"
 )
 
 func memory(label string) {

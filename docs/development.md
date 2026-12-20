@@ -62,7 +62,7 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 代码按职责与来源分目录：
 
 ```text
-internal/externaldicts/
+core/externaldicts/
 ├── update.go       统一注册、调度各词库，按最早重试时间唤醒
 ├── engine/         通用下载、缓存状态及定时循环
 └── wanxiang/       万象分表选择、Rime 转换、合并去重、发布及迁移
@@ -70,7 +70,7 @@ internal/externaldicts/
 
 每个来源实现 `externaldicts.Provider` 的 `Name()` 和 `Check(...)`，自行决定分表选择、转换、合并、去重、发布和迁移规则。通用 `engine.Downloader` 只处理 HTTP、条件更新、下载校验、缓存状态及文件保护，转换通过来源提供的回调执行；引擎不解释词条，也不决定合并策略。调度器统一运行各来源，按最早检查时间唤醒，一个来源失败不会阻止其他来源更新。新增词库时创建同级来源目录并注册 `Provider`，可以复用下载器，而无需套用万象的合并规则。每层各保留一个实现文件和一个测试文件。
 
-下载、拼音规范化、去重、合并和更新均由 Go Core 的 `internal/externaldicts` 完成，没有独立的外部词库下载转换脚本，也不依赖 Python。Go 更新器只提取词条和拼音，去除声调、ü 转为 v，移除权重与重复行。不同读音分别保留，跨分表按“词＋拼音”组合去重。发布文件为用户目录的 `dicts/wanxiang.tsv`，无表头，每行为 `词条<Tab>拼音`；`dicts/wanxiang.md` 保留来源、作者署名、转换说明、完整许可及免责声明。
+下载、拼音规范化、去重、合并和更新均由 Go Core 的 `core/externaldicts` 完成，没有独立的外部词库下载转换脚本，也不依赖 Python。Go 更新器只提取词条和拼音，去除声调、ü 转为 v，移除权重与重复行。不同读音分别保留，跨分表按“词＋拼音”组合去重。发布文件为用户目录的 `dicts/wanxiang.tsv`，无表头，每行为 `词条<Tab>拼音`；`dicts/wanxiang.md` 保留来源、作者署名、转换说明、完整许可及免责声明。
 
 分表 TXT、说明和更新状态缓存在用户 `tmp/wanxiang/`，不参与查询；每份分表分别保存上游 URL、ETag、Last-Modified、内容摘要及检查时间，每周条件检查，失败一小时后重试。所有分表完整且校验通过后才原子发布合并文件；下载失败时保留此前的完整 `wanxiang.tsv`。合并文件的托管摘要与分表指纹保存在 `dicts/.updates.json`；分表未变化时不重复合并。删除分表缓存后会重新获取，删除合并文件后会从缓存重新生成。
 
@@ -87,7 +87,25 @@ internal/externaldicts/
 | `TaosuCore` / `TaosuCore.exe` | 当前用户共享的 Go 词库、输入会话、造词、调频与后台任务 |
 | `TaosuQuery` / `.exe` | Go 离线扩展与 Unicode 查询子进程，由核心负责启动和取消 |
 
-两端只保留系统集成和二进制客户端，业务规则及其测试集中在 `internal/core`。命令入口位于 `cmd/taosu-core`、`cmd/taosu-query` 和 `cmd/taosu-profile`，`scripts` 仅存放构建与维护脚本。服务端位于 `internal/coreservice`，没有第三方依赖、代码生成器或 `protoc`。协议的字段、版本和失败语义见 [通信格式](core-protocol.md)。
+Go 代码按运行模块集中在 `core/`，命令入口保留在 `cmd/`，内嵌词库资源及其 `embed.go` 保留在 `dicts/`：
+
+```text
+core/                  输入状态机、词库加载、候选排序及用户数据
+├── calculator/        表达式计算
+├── clipboard/         系统剪贴板
+├── datetime/          日期、时间与日历
+├── externaldicts/     外部词库调度、下载及各来源规则
+├── filelock/          跨进程文件锁
+├── protocol/          二进制协议
+├── service/           共享核心服务、连接及进程生命周期
+└── unicodesearch/     Unicode 搜索
+cmd/                   各命令的 main 入口
+dicts/                内嵌词库与元数据
+```
+
+模块继续保留各自的 Go 包边界，测试跟随实现放置。构建脚本仍从 `cmd/` 编译各程序，`go test ./...` 自动覆盖迁移后的全部包，无需复制代码或资源到构建目录。
+
+两端只保留系统集成和二进制客户端，业务规则及其测试集中在 `core`。命令入口位于 `cmd/taosu-core`、`cmd/taosu-query` 和 `cmd/taosu-profile`，`scripts` 仅存放构建与维护脚本。服务端位于 `core/service`，没有第三方依赖、代码生成器或 `protoc`。协议的字段、版本和失败语义见 [通信格式](core-protocol.md)。
 
 客户端统一读取用户目录中的固定端点 `tmp/core.json`，固定运行锁为 `tmp/core.lock`，每个用户只运行一个共享核心。`CoreVersion.txt` 仅用于验证安装包摘要，不再决定服务身份。更新调用新核心的 `--activate`：通过 `tmp/core-start.lock` 串行启动，通知旧核心关闭、保存词频并释放运行锁后，才加载新词库并发布新端点；更新失败由安装流程恢复原安装。没有旧宿主转发或版本并存机制。连接数变化时才更新空闲退出的一次性定时器；有连接时不运行空闲退出定时器。词频记录仅在有待保存数据时安排最后输入十分钟后的一次性保存，空闲维护不做周期唤醒。服务只监听随机 loopback 端口，凭证保存在用户目录的私有 `tmp/core.json`，不能记录到公开日志或命令行。
 

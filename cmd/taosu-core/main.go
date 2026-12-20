@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"taosu/core"
+	"taosu/core/externaldicts"
+	"taosu/core/service"
 	"taosu/dicts"
-	"taosu/internal/core"
-	"taosu/internal/coreservice"
-	"taosu/internal/externaldicts"
 )
 
 func run() error {
@@ -45,13 +45,13 @@ func run() error {
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	program := coreservice.Program{Executable: executable, Resources: *resources, Query: *query}
+	program := service.Program{Executable: executable, Resources: *resources, Query: *query}
 	if *activate {
 		readyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		return program.Activate(readyCtx, *directory)
 	}
-	options := coreservice.DaemonOptions{
+	options := service.DaemonOptions{
 		Dictionaries: dicts.Files, Resources: *resources, Directory: *directory, Executable: executable, Replace: *replace,
 		Queries: core.ProcessQueries{Executable: *query, Resources: *resources, Directory: *directory},
 	}
@@ -59,9 +59,9 @@ func run() error {
 		options.Background = (externaldicts.Updater{Directory: filepath.Join(*directory, "dicts")}).Run
 	}
 	if *printEndpoint {
-		options.Ready = func(record coreservice.Endpoint) error { return json.NewEncoder(os.Stdout).Encode(record) }
+		options.Ready = func(record service.Endpoint) error { return json.NewEncoder(os.Stdout).Encode(record) }
 	}
-	return coreservice.RunDaemon(ctx, options)
+	return service.RunDaemon(ctx, options)
 }
 func main() {
 	if err := run(); err != nil {
