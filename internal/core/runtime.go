@@ -117,7 +117,7 @@ func (r *Runtime) sourceFiles() ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		internal = append(internal, filepath.Join(r.Resources, "dicts", "internal"), filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
+		internal = append(internal, filepath.Join(r.Resources, "dicts", "wubi86"), filepath.Join(r.Resources, "dicts", "words"), filepath.Join(r.Resources, "dicts", "metadata", "hanzi.tsv"))
 	}
 	files := []string{
 		filepath.Join(r.Directory, "wubi.txt"), filepath.Join(r.Directory, "pinyin.txt"),

@@ -33,7 +33,7 @@ def main():
 		(user / "wubi.txt").write_text("你\twq\n好\tvbg\n", encoding="utf-8")
 		(user / "pinyin.txt").write_text("你\tni\n好\thao\n", encoding="utf-8")
 		(user / "external/test.txt").write_text("你好好\tni hao hao\n", encoding="utf-8")
-		internal = resources / "dicts/internal/wubi86"
+		internal = resources / "dicts/wubi86"
 		internal.mkdir(parents=True)
 		(internal / "wubi.txt").write_text("你\twqiy\n好\tvbg\n", encoding="utf-8")
 		# Missing installation executables make any fallback launch fail the test.

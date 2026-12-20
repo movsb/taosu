@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -82,6 +83,12 @@ func NormalizePinyinReading(text string) (string, bool) {
 			c = 'u'
 		case strings.ContainsRune("üǖǘǚǜ", c):
 			c = 'v'
+		case strings.ContainsRune("ńǹň", c):
+			c = 'n'
+		case c == 'ḿ':
+			c = 'm'
+		case unicode.Is(unicode.Mn, c):
+			continue
 		case c >= '1' && c <= '5':
 			continue
 		}

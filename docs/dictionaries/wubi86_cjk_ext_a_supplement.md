@@ -1,6 +1,6 @@
 # Unicode扩展A区补充词库核对记录
 
-目标文件：`dicts/internal/wubi86/cjk_ext_a_supplement.txt`。
+目标文件：`dicts/wubi86/cjk_ext_a_supplement.txt`。
 
 ## 范围及字集
 

@@ -37,11 +37,11 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 | 位置 | 内容 |
 | --- | --- |
-| `dicts/internal/wubi86/` | 86 五笔单字编码、简码及补充字 |
-| `dicts/internal/words/words_N.tsv` | 《现代汉语常用词表（草案）》按字数拆分的词目、拼音和频序 |
+| `dicts/wubi86/` | 86 五笔单字编码、简码及补充字 |
+| `dicts/words/words_N.tsv` | 《现代汉语常用词表（草案）》按字数拆分的词目、拼音和频序 |
 | `dicts/metadata/hanzi.tsv` | 单字规范等级：1=一级，2=二级，3=三级，9=规范表外 |
 
-内部词表仅保留 1—4 字词目，格式与来源见[词表说明](../dicts/internal/words/README.md)。加载时转换带调拼音，生成汉字词语的五笔码；默认按 `frequency_rank` 的倒数作为权重，个人词频优先。它不受用户设置 `mergePinyinIntoWubi` 控制。
+内部词表仅保留 1—4 字词目，格式与来源见[词表说明](../dicts/words/README.md)。加载时转换带调拼音，生成汉字词语的五笔码；默认按 `frequency_rank` 的倒数作为权重，个人词频优先。它不受用户设置 `mergePinyinIntoWubi` 控制。
 
 内嵌词库修改后必须重新构建部署。用户目录中的文本词库仍可以手动重新加载。
 
@@ -49,21 +49,34 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 安装包不再嵌入或复制外部词库。共享核心启动后异步检查用户词库目录的 `dicts/`，下载缺失的预设词库。macOS 默认位置为 `~/Library/Application Support/桃酥/dicts/`，Windows 为 `%APPDATA%\Taosu\dicts\`，与安装目录无关，升级后继续使用。
 
-| 来源 | 内容 |
+默认来源仅为 [rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 的中文全拼数据，作者为 amzxyz 及项目贡献者，按 CC BY 4.0 使用；不集成其原创程序代码。
+
+| 分表 | 内容 |
 | --- | --- |
-| [极点五笔 86](https://github.com/KyleBing/rime-wubi86-jidian) | 主词库及两组扩展 |
-| [Rime 袖珍简化字拼音](https://github.com/rime/rime-pinyin-simp) | `pinyin_simp` |
-| [雾凇拼音](https://github.com/iDvel/rime-ice/tree/main/cn_dicts) | `41448`、`8105`、`base`、`ext`、`others`、`tencent` |
+| `zi`、`jichu`、`duoyin` | 单字、基础词汇及兼容多读音 |
+| `diming`、`yiren`、`mingren` | 地名、艺人和名人姓名 |
+| `shici`、`wuzhong`、`huaxue`、`yaopin`、`yixue`、`fangyan`、`taifeng` | 诗词与分类扩展 |
 
-更新器用 Go 实现，无需 Python 或构建工具。下载后转换为 `词条<Tab>拼音`，去除原五笔码、权重及重复行，保留上游说明和完整许可到同名 `.md`。极点来源中未确认独立许可的情况也记录在说明中。
+不下载或合并 `abbrev`、`t9_abbrev`、`en`、`mixed`、`cuoyin`，避免将简拼、英文、混输或错音错字兼容数据作为正式中文全拼读音。
 
-`dicts/.updates.json` 为每个托管词库保存上游 URL、ETag、Last-Modified、本地内容摘要、最近成功检查时间和下次检查时间。优先通过 `If-None-Match`、否则通过 `If-Modified-Since` 每周检查一次；未变化时不下载正文。核心在运行期间使用定时器，退出时取消；停机期间错过的检查会在下次启动补做。失败一小时后重试，重启也遵守记录的重试时间。删除某个托管 TXT 后，下次启动会重新下载。
+代码按职责与来源分目录：
 
-下载在后台进行，不阻塞输入。更新器持有进程文件锁；HTTP 错误、超时、取消、空文件、无效 UTF-8、大小异常、格式错误及词库异常缩小时均保留旧文件。完整转换和许可获取成功后，通过同目录临时文件写入、同步并替换词库，避免查询读到半个文件。检测到用户修改过托管 TXT 时停止覆盖该文件；未托管的同名文件和自备词库也不覆盖。可设置环境变量 `TAOSU_DISABLE_DICT_UPDATES=1` 禁用自动联网，集成测试和 Windows smoke 使用此开关保持离线。
+```text
+internal/externaldicts/
+├── update.go       统一注册、调度各词库，按最早重试时间唤醒
+├── engine/         通用下载、缓存状态及定时循环
+└── wanxiang/       万象分表选择、Rime 转换、合并去重、发布及迁移
+```
 
-查询程序只扫描用户 `dicts/` 及 `external/` 的规范化 TXT，不再读取安装目录外部词库，也不使用外部 embed。下载完成后下次查询直接生效。这些词库仅供按 `*` 查询，不加入普通候选。自行维护的词库请放在用户 `external/`。
+每个来源实现 `externaldicts.Provider` 的 `Name()` 和 `Check(...)`，自行决定分表选择、转换、合并、去重、发布和迁移规则。通用 `engine.Downloader` 只处理 HTTP、条件更新、下载校验、缓存状态及文件保护，转换通过来源提供的回调执行；引擎不解释词条，也不决定合并策略。调度器统一运行各来源，按最早检查时间唤醒，一个来源失败不会阻止其他来源更新。新增词库时创建同级来源目录并注册 `Provider`，可以复用下载器，而无需套用万象的合并规则。每层各保留一个实现文件和一个测试文件。
 
-源码中的 `get-dicts.sh`、`get-pinyin-dict.sh`、`get-ice-dicts.sh` 和 `normalize-external-dict.py` 保留为开发转换工具，输出到忽略提交的 `dicts/external/bundle/`，不参与构建或发布；如需手动使用，复制规范化 TXT 和来源说明到用户 `external/` 即可，无需重新打包。
+下载、拼音规范化、去重、合并和更新均由 Go Core 的 `internal/externaldicts` 完成，没有独立的外部词库下载转换脚本，也不依赖 Python。Go 更新器只提取词条和拼音，去除声调、ü 转为 v，移除权重与重复行。不同读音分别保留，跨分表按“词＋拼音”组合去重。发布文件为用户目录的 `dicts/wanxiang.tsv`，无表头，每行为 `词条<Tab>拼音`；`dicts/wanxiang.md` 保留来源、作者署名、转换说明、完整许可及免责声明。
+
+分表 TXT、说明和更新状态缓存在用户 `tmp/wanxiang/`，不参与查询；每份分表分别保存上游 URL、ETag、Last-Modified、内容摘要及检查时间，每周条件检查，失败一小时后重试。所有分表完整且校验通过后才原子发布合并文件；下载失败时保留此前的完整 `wanxiang.tsv`。合并文件的托管摘要与分表指纹保存在 `dicts/.updates.json`；分表未变化时不重复合并。删除分表缓存后会重新获取，删除合并文件后会从缓存重新生成。
+
+更新在后台进行，不阻塞普通输入。更新器持有文件锁，拒绝异常下载及异常缩小的分表，保留用户改动过的托管文件和未托管的同名文件。成功发布万象后，清理旧极点、袖珍拼音和雾凇下载器所拥有且摘要未变的 TXT 与配套说明；用户修改过的旧文件不自动删除。`external/` 中的自备词库不由更新器修改。可设置 `TAOSU_DISABLE_DICT_UPDATES=1` 禁用自动联网；集成测试和 Windows smoke 使用此开关保持离线。
+
+查询程序只扫描用户 `dicts/` 及 `external/` 的 TXT/TSV，不读取安装目录外部词库或更新缓存。更新成功后下次按 `*` 查询即生效，不加入普通候选。源码 `dicts/` 仅保留内嵌的 `wubi86/`、`words/`、`metadata/`，不再包含 `internal/`、`external/` 或开发下载副本。
 
 ## 架构
 
@@ -82,7 +95,7 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 ## 词库与持久化
 
-常驻词库源文件为项目中的 `dicts/internal/**/*.txt`（`pinyin*.txt` 为拼音，其余为五笔），并读取 `dicts/internal/words/*.tsv` 的词条、拼音和频序；词语按内部单字最长可用编码生成五笔码，带调拼音转换为查询码，频序倒数作为默认权重，个人词频优先，再合并用户目录的可选 `wubi.txt`、`pinyin.txt` 和 `manual.txt`。内部词库和元数据通过 `dicts` Go 包内嵌，macOS、Windows 安装包不再复制独立的 `dicts/` 目录。元数据 `dicts/metadata/hanzi.tsv` 同步内嵌，加载为不可变快照中的单字等级映射。普通候选先执行原有排序及个人词频排序，再按精确/补全分组稳定重排单字的规范等级，词语位置不变；内嵌资源不可变，修改后需重新构建；用户文件参与加载前后的变更检查，手动重新加载生效。外部词库保存在用户 `dicts/` 和 `external/`，由查询程序读取，不参与默认加载；测试可注入文件系统夹具；`testdicts` 构建标签仅用于进程集成测试，省略生产内嵌词库。服务在内存中共享不可变词库快照；源文件按编码排序，前缀查询从二分定位开始。模式、编码、候选选择、标点和临时造词保存在独立会话中。
+常驻词库源文件为项目中的 `dicts/wubi86/*.txt`，并读取 `dicts/words/*.tsv` 的词条、拼音和频序；词语按内部单字最长可用编码生成五笔码，带调拼音转换为查询码，频序倒数作为默认权重，个人词频优先，再合并用户目录的可选 `wubi.txt`、`pinyin.txt` 和 `manual.txt`。内部词库和元数据通过 `dicts` Go 包内嵌，macOS、Windows 安装包不再复制独立的 `dicts/` 目录。元数据 `dicts/metadata/hanzi.tsv` 同步内嵌，加载为不可变快照中的单字等级映射。普通候选在精确/补全分组内先按默认权重排序、稳定重排单字规范等级，最后稳定应用个人词频，个人词频优先于规范等级；内嵌资源不可变，修改后需重新构建；用户文件参与加载前后的变更检查，手动重新加载生效。外部词库保存在用户 `dicts/` 和 `external/`，由查询程序读取，不参与默认加载；测试可注入文件系统夹具；`testdicts` 构建标签仅用于进程集成测试，省略生产内嵌词库。服务在内存中共享不可变词库快照；源文件按编码排序，前缀查询从二分定位开始。模式、编码、候选选择、标点和临时造词保存在独立会话中。
 
 原始词库支持 UTF-8、Tab 分列和可选权重。五笔源编码可大写，权重可带百分号；用户手工拼音统一为小写音节。排除规则在拼音加载与自动补词前应用。不监听或定时扫描文件变化；手动编辑词库、词频或设置后，点击菜单“重新加载词库”构建并发布快照；输入法内部收词、排除词条会立即请求更新；失败保留旧快照，较旧的构建结果不能覆盖新修改。
 
@@ -143,7 +156,7 @@ TaosuQuery pinyin [--resources DIRECTORY] [--data DIRECTORY] [--index-dir DIRECT
 TaosuQuery unicode QUERY
 ```
 
-外部 TXT 统一仅存词条和可选拼音，来源说明单独存储；下载脚本使用 `scripts/dicts/normalize-external-dict.py` 转换并去重，不保留原始五笔码与权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描用户 `dicts/` 及 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 子命令按拼音查询，支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
+外部词库统一仅存词条和可选拼音，来源说明单独存储；Go Core 下载器转换并去重，合并为 `dicts/wanxiang.tsv`，不保留原始权重。查询程序从内嵌资源按需读取内部单字全码与读音，流式扫描用户 `dicts/` 及 `external/` 下的规范化词库；未标注拼音的词条以已有单字读音推导，内部缺字仅跳过五笔查询，不影响已标注拼音的查询。程序默认向 stdout 返回 `{"words": [...], "readings": {...}}`。`pinyin` 子命令按拼音查询，支持音节分隔和前缀；五笔支持一至四个小写字母。Unicode 查询返回字符、码位和名称。错误写 stderr，以非零状态退出。程序不写用户词库。
 
 核心异步启动查询进程，过滤已收录、已保存和已排除词；原生客户端只收到当前页。选中后由核心合并单字读音，按索引生成组合，确认后保存并触发后台重载。取消、改码或离开会话时终止子进程并丢弃旧结果。
 

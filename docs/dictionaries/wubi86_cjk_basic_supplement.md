@@ -1,6 +1,6 @@
 # Unicode基本汉字区补充词库核对记录
 
-目标文件：`dicts/internal/wubi86/cjk_basic_supplement.txt`。
+目标文件：`dicts/wubi86/cjk_basic_supplement.txt`。
 
 范围仅限 `U+4E00–U+9FFF`。以添加本文件前的5份内置词库为基准，原有8230字中7957字位于基本区。基本区剩余13035字，筛除4700字，新增8335字。新增后内置字集合计16565字，基本区覆盖16292字。
 

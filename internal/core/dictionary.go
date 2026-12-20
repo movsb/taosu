@@ -290,22 +290,23 @@ func internalDictionaryPaths(resources string) ([]string, error) {
 }
 
 func internalPaths(files fs.FS) ([]string, error) {
-	const directory = "internal"
 	var paths []string
-	err := fs.WalkDir(files, directory, func(name string, entry fs.DirEntry, err error) error {
-		if os.IsNotExist(err) && name == directory {
+	for _, directory := range []string{"wubi86", "words"} {
+		err := fs.WalkDir(files, directory, func(name string, entry fs.DirEntry, err error) error {
+			if os.IsNotExist(err) && name == directory {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() && ((directory == "wubi86" && strings.HasSuffix(entry.Name(), ".txt")) || (directory == "words" && strings.HasSuffix(entry.Name(), ".tsv") && path.Base(path.Dir(name)) == "words")) {
+				paths = append(paths, name)
+			}
 			return nil
-		}
+		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".txt") || (strings.HasSuffix(entry.Name(), ".tsv") && path.Base(path.Dir(name)) == "words")) {
-			paths = append(paths, name)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	return paths, nil
 }

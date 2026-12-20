@@ -28,7 +28,7 @@ func TestEmbeddedDictionariesWithoutResourceDirectory(t *testing.T) {
 	}
 	// Installation leftovers must not replace immutable bundled data.
 	writeFixture(t, filepath.Join(resources, "dicts/metadata/hanzi.tsv"), "invalid metadata")
-	writeFixture(t, filepath.Join(resources, "dicts/internal/wubi86/wubi.txt"), "不应加载\tzzzz\n")
+	writeFixture(t, filepath.Join(resources, "dicts/wubi86/wubi.txt"), "不应加载\tzzzz\n")
 	writeFixture(t, filepath.Join(directory, "manual.txt"), "你好\tni hao\n")
 	before := r.Snapshot()
 	r.RequestReload()

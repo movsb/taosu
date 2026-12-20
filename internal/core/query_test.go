@@ -24,8 +24,8 @@ func TestRealQueryProcess(t *testing.T) {
 		}
 	}
 	resources, directory := t.TempDir(), t.TempDir()
-	writeFixture(t, filepath.Join(resources, "dicts/internal/wubi86/wubi.txt"), "你\twqiy\n好\tvbg\n")
-	writeFixture(t, filepath.Join(resources, "dicts/internal/wubi86/pinyin.txt"), "你\tni\n好\thao\n")
+	writeFixture(t, filepath.Join(resources, "dicts/wubi86/wubi.txt"), "你\twqiy\n好\tvbg\n")
+	writeFixture(t, filepath.Join(resources, "dicts/wubi86/pinyin.txt"), "你\tni\n好\thao\n")
 	writeFixture(t, filepath.Join(directory, "external/test.txt"), "你好\tni hao\n")
 	q := ProcessQueries{path, resources, directory}
 	words, err := q.External(context.Background(), Wubi, "wq")

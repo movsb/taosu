@@ -8,7 +8,7 @@ import (
 	"io/fs"
 )
 
-//go:embed internal/wubi86/*.txt internal/words/*.tsv metadata/hanzi.tsv
+//go:embed wubi86/*.txt words/*.tsv metadata/hanzi.tsv
 var files embed.FS
 
 // Files contains internal dictionaries and metadata, never external bundles.

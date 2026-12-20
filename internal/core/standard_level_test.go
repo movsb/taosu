@@ -55,8 +55,8 @@ func TestRuntimeUsageOverridesStandardLevelsAndReload(t *testing.T) {
 		wubi += char + "\taaaa\t" + strings.Repeat("1", 6-i) + "\n"
 		pinyin += char + "\tni\t" + strings.Repeat("1", 6-i) + "\n"
 	}
-	writeFixture(t, filepath.Join(resources, "dicts", "internal", "wubi.txt"), wubi)
-	writeFixture(t, filepath.Join(resources, "dicts", "internal", "pinyin.txt"), pinyin)
+	writeFixture(t, filepath.Join(resources, "dicts", "wubi86", "wubi.txt"), wubi)
+	writeFixture(t, filepath.Join(resources, "dicts", "wubi86", "pinyin.txt"), pinyin)
 	writeFixture(t, filepath.Join(directory, "frequencies.txt"), "㐂\t999\n丁\t99\n乙\t10\n")
 	r, err := NewRuntime(resources, directory)
 	if err != nil {

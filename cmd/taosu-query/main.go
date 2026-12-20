@@ -189,7 +189,7 @@ func queryByModeFS(resources, data, code string, pinyin bool, internal fs.FS) (q
 			if err != nil {
 				return err
 			}
-			if !entry.IsDir() && strings.HasSuffix(name, ".txt") {
+			if !entry.IsDir() && (strings.HasSuffix(name, ".txt") || strings.HasSuffix(name, ".tsv")) {
 				sources = append(sources, dictionaryPath{directory.files, name})
 			}
 			return nil

@@ -1,8 +1,8 @@
 package externaldicts
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,228 +12,108 @@ import (
 	"testing"
 	"time"
 
-	"taosu/internal/filelock"
+	"taosu/internal/externaldicts/engine"
 )
 
-func TestDownloadWeeklyValidationAndRecovery(t *testing.T) {
-	body, etag := "# copyright\n---\nname: fixture\n...\n你好\tnǐ hǎo\t100\n女\tnǚ\t2\n", `"v1"`
-	status, requests, licenses := http.StatusOK, 0, 0
-	lastCondition := ""
+type redirectTransport func(*http.Request) (*http.Response, error)
+
+func (f redirectTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDefaultWanxiangUpdaterPublishesOnlyCompleteBundle(t *testing.T) {
+	requests := 0
+	fail, updated := false, false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/LICENSE" {
-			licenses++
-			fmt.Fprint(w, "fixture license")
-			return
-		}
 		requests++
-		lastCondition = r.Header.Get("If-None-Match")
-		if status != http.StatusOK {
-			w.WriteHeader(status)
+		if strings.HasSuffix(r.URL.Path, "/LICENSE") {
+			fmt.Fprint(w, "CC BY 4.0 fixture license")
 			return
 		}
-		w.Header().Set("ETag", etag)
-		w.Header().Set("Last-Modified", "Wed, 01 Jan 2025 00:00:00 GMT")
-		if lastCondition == etag {
-			w.WriteHeader(http.StatusNotModified)
+		if fail && strings.HasSuffix(r.URL.Path, "/jichu.dict.yaml") {
+			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		fmt.Fprint(w, body)
+		word, reading := "原词", "yuán cí"
+		if updated {
+			word, reading = "新词", "xīn cí"
+		}
+		fmt.Fprintf(w, "---\n...\n%s\t%s\t10\n", word, reading)
 	}))
 	defer server.Close()
-	directory := t.TempDir()
-	u := Updater{Directory: directory, Client: server.Client(), Sources: []Source{{Name: "fixture", URL: server.URL, LicenseURL: server.URL + "/LICENSE", Pinyin: true}}}
+	client := server.Client()
+	transport := client.Transport
+	client.Transport = redirectTransport(func(r *http.Request) (*http.Response, error) {
+		copy := r.Clone(r.Context())
+		redirect, err := http.NewRequestWithContext(r.Context(), r.Method, server.URL+r.URL.Path, nil)
+		if err != nil {
+			return nil, err
+		}
+		copy.URL = redirect.URL
+		return transport.RoundTrip(copy)
+	})
+	u := Updater{Directory: filepath.Join(t.TempDir(), "dicts"), Client: client}
 	now := time.Now()
-	check := func(at time.Time, wantError bool) time.Duration {
-		t.Helper()
-		delay, err := u.Check(context.Background(), at)
-		if (err != nil) != wantError {
-			t.Fatalf("check error=%v, wantError=%v", err, wantError)
-		}
-		return delay
-	}
-	path := filepath.Join(directory, "fixture.txt")
-	assertBody := func(want string) {
-		t.Helper()
-		got, err := os.ReadFile(path)
-		if err != nil || string(got) != want {
-			t.Fatalf("dictionary=%q %v; want %q", got, err, want)
-		}
-	}
-	original := "你好\tni hao\n女\tnv\n"
-	if delay := check(now, false); delay != week {
-		t.Fatalf("initial delay=%v", delay)
-	}
-	assertBody(original)
-	notes, _ := os.ReadFile(filepath.Join(directory, "fixture.md"))
-	if !strings.Contains(string(notes), "copyright") || !strings.Contains(string(notes), "fixture license") {
-		t.Fatalf("missing attribution/license: %s", notes)
-	}
-	check(now.Add(week-time.Second), false)
-	if requests != 1 {
-		t.Fatal("restart or early timer made an unnecessary request")
-	}
-	check(now.Add(week), false)
-	if requests != 2 || licenses != 1 || lastCondition != `"v1"` {
-		t.Fatalf("conditional check: requests=%d licenses=%d header=%s", requests, licenses, lastCondition)
-	}
-	assertBody(original)
-	// HTTP failure and invalid body must both retain the complete usable file.
-	status = http.StatusBadGateway
-	at := now.Add(2 * week)
-	if delay := check(at, true); delay != retry {
-		t.Fatalf("failure retry=%v", delay)
-	}
-	check(at.Add(time.Minute), false)
-	if requests != 3 {
-		t.Fatal("failed requests retried too early")
-	}
-	assertBody(original)
-	status, etag, body = http.StatusOK, `"v2"`, "<html>bad gateway</html>"
-	check(at.Add(retry), true)
-	assertBody(original)
-	body = "---\n...\n你好啊\tni hao a\t1\n女\tnv\t1\n"
-	check(at.Add(2*retry), false)
-	assertBody("你好啊\tni hao a\n女\tnv\n")
-	// Missing managed dictionaries are restored immediately, without validators.
-	if err := os.Remove(path); err != nil {
+	if _, err := u.Check(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
-	check(at.Add(2*retry+time.Second), false)
-	if lastCondition != "" {
-		t.Fatal("sent validators for a missing local dictionary")
+	path := filepath.Join(u.Directory, "wanxiang.tsv")
+	original, err := os.ReadFile(path)
+	if err != nil || string(original) != "原词\tyuan ci\n" {
+		t.Fatalf("bundle=%q, %v", original, err)
 	}
-	assertBody("你好啊\tni hao a\n女\tnv\n")
-	// A user edit is retained and never sent as a matching cached version.
-	if err := os.WriteFile(path, []byte("个人修改\t\n"), 0600); err != nil {
-		t.Fatal(err)
+	files, _ := filepath.Glob(filepath.Join(u.Directory, "*.txt"))
+	if len(files) != 0 {
+		t.Fatalf("individual tables leaked into the query directory: %v", files)
 	}
 	before := requests
-	check(at.Add(week+3*retry), true)
-	assertBody("个人修改\t\n")
-	if requests != before {
-		t.Fatal("contacted upstream for a user-modified file")
+	if _, err := u.Check(context.Background(), now.Add(time.Second)); err != nil || requests != before {
+		t.Fatalf("restart re-downloaded data: %v, requests=%d/%d", err, requests, before)
 	}
-	stateData, _ := os.ReadFile(filepath.Join(directory, ".updates.json"))
-	var state map[string]record
-	if err := json.Unmarshal(stateData, &state); err != nil || state["fixture"].ETag != `"v2"` || state["fixture"].Modified == "" {
-		t.Fatalf("missing persisted validators: %s %v", stateData, err)
+	fail, updated = true, true
+	if _, err := u.Check(context.Background(), now.Add(engine.CheckInterval)); err == nil {
+		t.Fatal("accepted partial update")
 	}
-}
-
-func TestExistingFilesLockCancellationAndCorruptState(t *testing.T) {
-	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		t.Error("should not contact upstream")
-	}))
-	defer server.Close()
-	directory := t.TempDir()
-	u := Updater{Directory: directory, Client: server.Client(), Sources: []Source{{Name: "custom", URL: server.URL}}}
-	path := filepath.Join(directory, "custom.txt")
-	os.WriteFile(path, []byte("用户词库\t\n"), 0600)
-	if _, err := u.Check(context.Background(), time.Now()); err != nil {
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, original) {
+		t.Fatal("failed update replaced the complete bundle")
+	}
+	fail = false
+	if _, err := u.Check(context.Background(), now.Add(engine.CheckInterval+engine.RetryInterval)); err != nil {
 		t.Fatal(err)
 	}
-	if requests != 0 {
-		t.Fatal("adopted an unmanaged file")
-	}
-	lock, err := filelock.Acquire(filepath.Join(directory, ".update.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := u.Check(context.Background(), time.Now()); err == nil {
-		t.Fatal("parallel writer was not excluded")
-	}
-	lock.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := u.Check(ctx, time.Now()); err == nil {
-		t.Fatal("cancelled check succeeded")
-	}
-	os.WriteFile(filepath.Join(directory, ".updates.json"), []byte("invalid"), 0600)
-	if _, err := u.Check(context.Background(), time.Now()); err == nil {
-		t.Fatal("accepted corrupt state")
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "用户词库\t\n" {
-		t.Fatal("modified an existing file")
+	if got, _ := os.ReadFile(path); string(got) != "新词\txin ci\n" {
+		t.Fatalf("retry did not publish completed update: %q", got)
 	}
 }
 
-func TestLastModifiedAndConcurrentEdit(t *testing.T) {
-	directory := t.TempDir()
-	path := filepath.Join(directory, "fixture.txt")
-	modified := "Wed, 01 Jan 2025 00:00:00 GMT"
-	editDuringRequest := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if editDuringRequest {
-			os.WriteFile(path, []byte("用户编辑\t\n"), 0600)
-		} else if r.Header.Get("If-Modified-Since") == modified {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		w.Header().Set("Last-Modified", modified)
-		fmt.Fprint(w, "---\n...\n你好\twqvb\n")
-	}))
-	defer server.Close()
-	u := Updater{Directory: directory, Client: server.Client(), Sources: []Source{{Name: "fixture", URL: server.URL}}}
-	now := time.Now()
-	for _, at := range []time.Time{now, now.Add(week)} {
-		if _, err := u.Check(context.Background(), at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	editDuringRequest = true
-	if _, err := u.Check(context.Background(), now.Add(2*week)); err == nil {
-		t.Fatal("overwrote edit during request")
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "用户编辑\t\n" {
-		t.Fatal("lost concurrent edit")
-	}
+type testProvider struct {
+	name  string
+	delay time.Duration
+	err   error
+	calls int
 }
 
-func TestNormalizeRejectsInvalidAndEmptyDownloads(t *testing.T) {
-	for _, input := range []string{"", "<html>error</html>", "---\n...\n", "---\n...\n<html>error</html>\n", "---\n...\n甲\tni\n\x00bad\tx\n"} {
-		if _, _, err := normalize([]byte(input), true); err == nil {
-			t.Fatalf("accepted %q", input)
+func (p *testProvider) Name() string { return p.name }
+func (p *testProvider) Check(ctx context.Context, now time.Time, directory string, client *http.Client) (time.Duration, error) {
+	p.calls++
+	if p.err == nil {
+		// Providers control their own output format and merging policy.
+		if err := os.WriteFile(filepath.Join(directory, p.name+".custom"), []byte(p.name), 0600); err != nil {
+			return p.delay, err
 		}
 	}
-	input := "\ufeff# copyright\r\n---\r\n...\r\n甲\tjiǎ\t1\r\n甲\tjiǎ\t2\r\n女\tnǚ\t1\n\tcokg\t10\n\u3000\tcokg\n两个火\n<kbd></kbd>\tkbd"
-	for pinyin, want := range map[bool]string{true: "甲\tjia\n女\tnv\n两个火\t\n<kbd></kbd>\tkbd\n", false: "甲\t\n女\t\n两个火\t\n<kbd></kbd>\t\n"} {
-		got, notes, err := normalize([]byte(input), pinyin)
-		if err != nil || string(got) != want || !strings.Contains(string(notes), "copyright") {
-			t.Fatalf("normalize=%q, %s, %v", got, notes, err)
-		}
-	}
+	return p.delay, p.err
 }
 
-func TestRunCancelsActiveDownloadAndReleasesLock(t *testing.T) {
-	started := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		<-r.Context().Done()
-	}))
-	defer server.Close()
-	u := Updater{Directory: t.TempDir(), Client: server.Client(), Sources: []Source{{Name: "fixture", URL: server.URL}}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	go func() { u.Run(ctx); close(done) }()
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("download was not started")
+func TestProvidersHaveIndependentRulesAndFailures(t *testing.T) {
+	alpha := &testProvider{name: "alpha", delay: engine.RetryInterval, err: fmt.Errorf("download failed")}
+	beta := &testProvider{name: "beta", delay: engine.CheckInterval}
+	u := Updater{Directory: t.TempDir(), Providers: []Provider{alpha, beta}}
+	if delay, err := u.Check(context.Background(), time.Now()); err == nil || delay != engine.RetryInterval {
+		t.Fatalf("retry schedule: %v, %v", delay, err)
 	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("download ignored cancellation")
+	if alpha.calls != 1 || beta.calls != 1 {
+		t.Fatal("one provider blocked another")
 	}
-	lock, err := filelock.Acquire(filepath.Join(u.Directory, ".update.lock"))
-	if err != nil {
-		t.Fatal("worker retained the update lock", err)
+	if data, _ := os.ReadFile(filepath.Join(u.Directory, "beta.custom")); string(data) != "beta" {
+		t.Fatal("provider-specific publication did not run")
 	}
-	lock.Close()
 }

@@ -11,8 +11,8 @@ func TestWordTableRuntimeRankingAndReload(t *testing.T) {
 		t.Run(merge, func(t *testing.T) {
 			resources, directory := t.TempDir(), t.TempDir()
 			writeFixture(t, filepath.Join(directory, "settings.json"), `{"mergePinyinIntoWubi":`+merge+`}`)
-			writeFixture(t, filepath.Join(resources, "dicts", "internal", "wubi86", "wubi.txt"), "你\twq\n你\twqiy\n泥\tinxn\n拟\trnyw\n好\tvbg\n号\tkgnb\n她\tvbn\n")
-			path := filepath.Join(resources, "dicts", "internal", "words", "words_2.tsv")
+			writeFixture(t, filepath.Join(resources, "dicts", "wubi86", "wubi.txt"), "你\twq\n你\twqiy\n泥\tinxn\n拟\trnyw\n好\tvbg\n号\tkgnb\n她\tvbn\n")
+			path := filepath.Join(resources, "dicts", "words", "words_2.tsv")
 			// Full codes, not the short code for 你, must determine phrase codes.
 			writeFixture(t, path, "word\tpinyin\tfrequency_rank\tvariants\n泥号\tní hào\t100\t\n你好\tnǐ hǎo\t50\t\n拟好\tnǐ hǎo\t10\t\n你号\tnǐ hào、nǐ háo\t20\t\n你她\tnǐ tā\t5\t\n")
 			r, err := NewRuntime(resources, directory)
@@ -91,8 +91,8 @@ func TestSingleCharacterFrequencyForAllWubiCodeLengths(t *testing.T) {
 		t.Run(merge, func(t *testing.T) {
 			resources, directory := t.TempDir(), t.TempDir()
 			writeFixture(t, filepath.Join(directory, "settings.json"), `{"mergePinyinIntoWubi":`+merge+`}`)
-			writeFixture(t, filepath.Join(resources, "dicts/internal/wubi86/wubi.txt"), "云\tf\n去\tf\n云\tfc\n去\tfc\n云\tfcu\n去\tfcu\n云\tfcuu\n去\tfcuu\n")
-			writeFixture(t, filepath.Join(resources, "dicts/internal/words/words_1.tsv"), "word\tpinyin\tfrequency_rank\tvariants\n云\tyún\t521\t\n去\tqù\t62\t\n")
+			writeFixture(t, filepath.Join(resources, "dicts/wubi86/wubi.txt"), "云\tf\n去\tf\n云\tfc\n去\tfc\n云\tfcu\n去\tfcu\n云\tfcuu\n去\tfcuu\n")
+			writeFixture(t, filepath.Join(resources, "dicts/words/words_1.tsv"), "word\tpinyin\tfrequency_rank\tvariants\n云\tyún\t521\t\n去\tqù\t62\t\n")
 			writeFixture(t, filepath.Join(resources, "dicts/metadata/hanzi.tsv"), "云\t1\n去\t1\n")
 			r, err := NewRuntime(resources, directory)
 			if err != nil {

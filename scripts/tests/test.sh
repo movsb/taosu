@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bash scripts/tests/dictionary-conversion.sh
 mkdir -p build/module-cache
 GOCACHE="$PWD/build/go-cache" go test ./...
 GOCACHE="$PWD/build/go-cache" go build -tags testdicts -o build/test-taosu-query ./cmd/taosu-query

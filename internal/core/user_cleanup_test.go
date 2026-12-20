@@ -8,7 +8,7 @@ import (
 
 func TestStartupCleansPersonalDictionaryFiles(t *testing.T) {
 	resources, directory := t.TempDir(), t.TempDir()
-	writeFixture(t, filepath.Join(resources, "dicts/internal/wubi.txt"), "甲\taaaa\n乙\tbbbb\n八\twty\n")
+	writeFixture(t, filepath.Join(resources, "dicts/wubi86/wubi.txt"), "甲\taaaa\n乙\tbbbb\n八\twty\n")
 	manual := filepath.Join(directory, "manual.txt")
 	excluded := filepath.Join(directory, "excluded.txt")
 	writeFixture(t, manual, "# personal\n甲\tjia\n乙甲\tyi jia\n")

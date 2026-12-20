@@ -61,7 +61,7 @@ func TestQueryIndices(t *testing.T) {
 
 func TestNormalizedExternalQuery(t *testing.T) {
 	resources, data := t.TempDir(), t.TempDir()
-	internal := filepath.Join(resources, "dicts", "internal", "wubi86")
+	internal := filepath.Join(resources, "dicts", "wubi86")
 	writeFixture(t, internal, "wubi.txt", "重\ttg\n重\ttgjf\n中\tkhkk\n国\tlgyi\n人\twwww\n山\tmmmm\n")
 	writeFixture(t, internal, "pinyin.txt", "重\tzhong\n重\tchong\n中\tzhong\n国\tguo\n人\tren\n山\tshan\n")
 	writeFixture(t, filepath.Join(data, "dicts"), "words.txt", "重中\tchóng zhōng\n重中国\t\n重中国人\t\n重中国中人\t\n重山\t\n外部未知\twai bu wei zhi\n")
@@ -167,7 +167,7 @@ func TestInstallationExternalDictionariesAreIgnored(t *testing.T) {
 	if err != nil || len(got.Words) != 0 {
 		t.Fatalf("loaded an installation external dictionary: %+v %v", got, err)
 	}
-	writeFixture(t, filepath.Join(data, "dicts"), "downloaded.txt", "中国\tzhong guo\n")
+	writeFixture(t, filepath.Join(data, "dicts"), "wanxiang.tsv", "中国\tzhong guo\n")
 	got, err = queryByModeFS(resources, data, "zhongguo", true, dicts.Files)
 	if err != nil || !reflect.DeepEqual(got.Words, []string{"中国"}) {
 		t.Fatalf("did not load user downloaded dictionary: %+v %v", got, err)
