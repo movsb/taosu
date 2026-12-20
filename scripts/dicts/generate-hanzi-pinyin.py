@@ -11,7 +11,7 @@ parser.add_argument('source', type=pathlib.Path)
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parents[2]
 characters = set()
-for path in (root / 'dicts/internal/characters').glob('wubi*.txt'):
+for path in (root / 'dicts/internal/wubi86').glob('*.txt'):
 	for line in path.read_text().splitlines():
 		if not line.startswith('#') and '\t' in line:
 			characters.add(line.split('\t')[0])

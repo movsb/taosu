@@ -1,6 +1,6 @@
 # Unicode基本汉字区补充词库核对记录
 
-目标文件：`dicts/internal/wubi86_cjk_basic_supplement.txt`。
+目标文件：`dicts/internal/wubi86/cjk_basic_supplement.txt`。
 
 范围仅限 `U+4E00–U+9FFF`。以添加本文件前的5份内置词库为基准，原有8230字中7957字位于基本区。基本区剩余13035字，筛除4700字，新增8335字。新增后内置字集合计16565字，基本区覆盖16292字。
 
@@ -129,11 +129,11 @@
 | wubi86_jidian.txt | `3caf632d58e5ab354feefa86898010ea0f7d71aa44681d27fc9338c6664e103b` |
 | taosu-wubi86-super.dict.yaml | `fc946267fa498d2fd89529cc5556f2476aa67da3388bd98dcde39d1f60c589d6` |
 | taosu-microsoft-wubi86.tsv | `0557bfcb2e18699d2ebab2234ef90491734d7cfb064f09fb8ef1331ea17e8fb7` |
-| wubi86_level_1.txt | `b927cf5bbe406115958e4253f9a31cc291033804583d56c4608990b78d62943f` |
-| wubi86_level_2.txt | `1d31351b567635dcf7fb2addaf015d1365129c3752247915eae32e124e18964d` |
-| wubi86_level_3.txt | `5e4815b636750943299c851014bbb158c543e4027facaaaeb77d3005369fcf28` |
-| wubi86_level_4.txt | `6863fa6bb4b26b750535970b9821ebcd3c3bbb0768e8138ef141b4fbe1ee5278` |
-| wubi86_8105_supplement.txt | `806efd8140a18b486b67b581a7fb1c5768ca5c4d192efc192ac371f58dd08b48` |
+| level_1.txt | `b927cf5bbe406115958e4253f9a31cc291033804583d56c4608990b78d62943f` |
+| level_2.txt | `1d31351b567635dcf7fb2addaf015d1365129c3752247915eae32e124e18964d` |
+| level_3.txt | `5e4815b636750943299c851014bbb158c543e4027facaaaeb77d3005369fcf28` |
+| level_4.txt | `6863fa6bb4b26b750535970b9821ebcd3c3bbb0768e8138ef141b4fbe1ee5278` |
+| 8105_supplement.txt | `806efd8140a18b486b67b581a7fb1c5768ca5c4d192efc192ac371f58dd08b48` |
 
 排除集合按码位排序后的UTF-8串SHA256：`328aa87fb03bef93b453b33bd430b4c45ca1854689304530ec12131a9607b5cd`。
 

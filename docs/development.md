@@ -37,7 +37,7 @@ Windows 构建、安装及验证见 [Windows 说明](../windows/README.md)。包
 
 | 位置 | 内容 |
 | --- | --- |
-| `dicts/internal/characters/` | 86 五笔单字编码、简码及补充字 |
+| `dicts/internal/wubi86/` | 86 五笔单字编码、简码及补充字 |
 | `dicts/internal/words/words_N.tsv` | 《现代汉语常用词表（草案）》按字数拆分的词目、拼音和频序 |
 | `dicts/metadata/hanzi.tsv` | 单字规范等级：1=一级，2=二级，3=三级，9=规范表外 |
 

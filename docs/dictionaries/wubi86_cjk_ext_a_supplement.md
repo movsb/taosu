@@ -1,6 +1,6 @@
 # Unicode扩展A区补充词库核对记录
 
-目标文件：`dicts/internal/wubi86_cjk_ext_a_supplement.txt`。
+目标文件：`dicts/internal/wubi86/cjk_ext_a_supplement.txt`。
 
 ## 范围及字集
 
@@ -167,11 +167,11 @@
 | taosu-rime-wubi86.dict.yaml | `f833d86b72341fe82e069a425b6625f29ef85f1bc0f34f6fb7975fe514888b5a` |
 | taosu-wubi86-super.dict.yaml | `fc946267fa498d2fd89529cc5556f2476aa67da3388bd98dcde39d1f60c589d6` |
 | taosu-microsoft-wubi86.tsv | `0557bfcb2e18699d2ebab2234ef90491734d7cfb064f09fb8ef1331ea17e8fb7` |
-| wubi86_8105_supplement.txt | `806efd8140a18b486b67b581a7fb1c5768ca5c4d192efc192ac371f58dd08b48` |
-| wubi86_cjk_basic_supplement.txt | `82dd16d977c7f5aae8df95d4ff1f5fde597fd0239a65a51851ca249c6901b7fa` |
-| wubi86_level_1.txt | `b927cf5bbe406115958e4253f9a31cc291033804583d56c4608990b78d62943f` |
-| wubi86_level_2.txt | `1d31351b567635dcf7fb2addaf015d1365129c3752247915eae32e124e18964d` |
-| wubi86_level_3.txt | `5e4815b636750943299c851014bbb158c543e4027facaaaeb77d3005369fcf28` |
-| wubi86_level_4.txt | `6863fa6bb4b26b750535970b9821ebcd3c3bbb0768e8138ef141b4fbe1ee5278` |
+| 8105_supplement.txt | `806efd8140a18b486b67b581a7fb1c5768ca5c4d192efc192ac371f58dd08b48` |
+| cjk_basic_supplement.txt | `82dd16d977c7f5aae8df95d4ff1f5fde597fd0239a65a51851ca249c6901b7fa` |
+| level_1.txt | `b927cf5bbe406115958e4253f9a31cc291033804583d56c4608990b78d62943f` |
+| level_2.txt | `1d31351b567635dcf7fb2addaf015d1365129c3752247915eae32e124e18964d` |
+| level_3.txt | `5e4815b636750943299c851014bbb158c543e4027facaaaeb77d3005369fcf28` |
+| level_4.txt | `6863fa6bb4b26b750535970b9821ebcd3c3bbb0768e8138ef141b4fbe1ee5278` |
 
 排除集合按码位排序后的UTF-8串SHA256：`82eac1c6f12600719c62f17c350eaf8aafde9881889c409339ca8f16691cc339`。
