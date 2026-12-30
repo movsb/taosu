@@ -89,8 +89,35 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  sync:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: 测试并打包 Linux 同步服务端
+        env:
+          TAG: ${{ github.ref_name }}
+          CGO_ENABLED: '0'
+        run: |
+          go test ./cmd/taosu-sync
+          mkdir -p dist build/sync
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o build/sync/taosu-sync ./cmd/taosu-sync
+            zip -j "dist/taosu-sync-$TAG-linux-$arch.zip" build/sync/taosu-sync cmd/taosu-sync/Dockerfile
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-sync-linux
+          path: dist/*.zip
+          if-no-files-found: error
+
   release:
-    needs: [macos, windows]
+    needs: [macos, windows, sync]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -117,7 +144,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         working-directory: dist
         run: |
-          test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -name '*.zip' | wc -l)" -eq 4
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" ./*.zip --clobber
             gh release edit "$TAG" --notes-file notes.md

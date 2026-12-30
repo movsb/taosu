@@ -4,7 +4,9 @@
 
 ## 部署
 
-在仓库根目录用 Go 1.26 或更高版本交叉编译 Linux 二进制，再由 Docker 打包。驱动使用 wasm2go 将 SQLite WASM 转换成 Go 代码，无需 CGO 或系统 SQLite。下例默认使用本机架构，部署到其他架构时将 `arch` 改为目标架构，例如 `amd64` 或 `arm64`。
+从 GitHub Releases 下载对应架构的 `taosu-sync-<版本>-linux-<架构>.zip`，解压后在包含 `Dockerfile` 和 `taosu-sync` 的目录执行 `docker build -t taosu-sync:local .`，然后从下方的 `mkdir` 开始操作。
+
+也可以在仓库根目录用 Go 1.26 或更高版本交叉编译 Linux 二进制，再由 Docker 打包。驱动使用 wasm2go 将 SQLite WASM 转换成 Go 代码，无需 CGO 或系统 SQLite。下例默认使用本机架构，部署到其他架构时将 `arch` 改为目标架构，例如 `amd64` 或 `arm64`。
 
 ```sh
 arch=$(go env GOARCH)
