@@ -1,3 +1,4 @@
+import AudioToolbox
 import UIKit
 
 // The keyboard root view must itself adopt UIInputViewAudioFeedback, so the
@@ -7,20 +8,50 @@ private final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 private final class KeyboardFeedback {
-	private let haptic = UIImpactFeedbackGenerator(style: .light)
+	enum Sound {
+		case input, delete, modifier
+
+		var systemSoundID: SystemSoundID? {
+			switch self {
+			case .input: return nil
+			case .delete: return 1155
+			case .modifier: return 1156
+			}
+		}
+	}
+
+	private let haptic = UIImpactFeedbackGenerator(style: .rigid)
 	var hapticsAvailable: Bool {
 		didSet { if hapticsAvailable { haptic.prepare() } }
 	}
+	private var soundEnabled = true
 
 	init(hapticsAvailable: Bool) {
 		self.hapticsAvailable = hapticsAvailable
 		if hapticsAvailable { haptic.prepare() }
+		refreshSoundSetting()
 	}
 
-	func keyDown() {
-		UIDevice.current.playInputClick()
+	func refreshSoundSetting() {
+		let domain = "com.apple.preferences.sounds"
+		guard let prefs = UserDefaults.standard.persistentDomain(forName: domain) else { return }
+		if let enabled = prefs["keyboard-audio"] as? Bool {
+			soundEnabled = enabled
+		} else if let enabled = prefs["keyboard"] as? Bool {
+			soundEnabled = enabled
+		}
+	}
+
+	func keyDown(_ sound: Sound = .input) {
+		if let id = sound.systemSoundID {
+			if soundEnabled { AudioServicesPlaySystemSound(id) }
+		} else {
+			UIDevice.current.playInputClick()
+		}
 		if hapticsAvailable {
-			haptic.impactOccurred()
+			// System keyboard haptics are a short, crisp tap; .rigid is closer
+			// than the softer, longer .light waveform.
+			haptic.impactOccurred(intensity: 0.55)
 			haptic.prepare()
 		}
 	}
@@ -30,6 +61,7 @@ private final class KeyboardFeedback {
 private final class KeyboardKey: UIButton {
 	enum Style { case letter, function, plain }
 	let style: Style
+	var sound: KeyboardFeedback.Sound = .input
 	var onTouchDown: (() -> Void)?
 
 	init(_ title: String, style: Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) {
@@ -306,6 +338,7 @@ final class KeyboardViewController: UIInputViewController {
 			})
 		}
 		globe = addKey("", style: .plain) {}
+		globe.sound = .modifier
 		globe.icon("globe", label: "切换系统键盘")
 		globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 		layoutButton = addKey("123", style: .function, size: 16) { [weak self] in
@@ -314,6 +347,7 @@ final class KeyboardViewController: UIInputViewController {
 			self.extraSymbols = false
 			self.render()
 		}
+		layoutButton.sound = .modifier
 		commaButton = addKey("，", size: 20) { [weak self] in self?.perform("literal", text: "，") }
 		symbolPageButton = addKey("#+=", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
@@ -321,12 +355,15 @@ final class KeyboardViewController: UIInputViewController {
 			else { self.symbols = true; self.extraSymbols = true }
 			self.render()
 		}
+		symbolPageButton.sound = .modifier
 		deleteButton = addKey("", style: .function) { [weak self] in self?.perform("key", key: .backspace) }
+		deleteButton.sound = .delete
 		deleteButton.icon("delete.left", label: "退格")
 		deleteButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(repeatDelete(_:))))
 
 		spaceButton = addKey("", size: 17) { [weak self] in self?.perform("key", key: .space) }
 		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in self?.perform("key", key: .enter) }
+		returnButton.sound = .modifier
 		spaceHint.text = "五"
 		spaceHint.font = .systemFont(ofSize: 12)
 		spaceHint.textColor = .tertiaryLabel
@@ -337,7 +374,10 @@ final class KeyboardViewController: UIInputViewController {
 
 	private func addKey(_ title: String, style: KeyboardKey.Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) -> KeyboardKey {
 		let key = KeyboardKey(title, style: style, size: size, action: action)
-		key.onTouchDown = { [weak self] in self?.feedback?.keyDown() }
+		key.onTouchDown = { [weak self, weak key] in
+			guard let self else { return }
+			self.feedback?.keyDown(key?.sound ?? .input)
+		}
 		contentView.addSubview(key)
 		return key
 	}
@@ -432,6 +472,7 @@ final class KeyboardViewController: UIInputViewController {
 		super.viewWillAppear(animated)
 		updateHeight()
 		feedback?.hapticsAvailable = hasFullAccess
+		feedback?.refreshSoundSetting()
 	}
 
 	override func viewWillLayoutSubviews() {
@@ -579,7 +620,7 @@ final class KeyboardViewController: UIInputViewController {
 			stopDeleting()
 			perform("key", key: .backspace)
 			deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
-				self?.feedback?.keyDown()
+				self?.feedback?.keyDown(.delete)
 				self?.perform("key", key: .backspace)
 			}
 		} else if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { stopDeleting() }
