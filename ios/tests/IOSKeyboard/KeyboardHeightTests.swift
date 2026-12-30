@@ -3,6 +3,43 @@ import UIKit
 
 @MainActor
 final class KeyboardHeightTests: XCTestCase {
+	func testPhraseRowAndCancel() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.document.committed = "原文"
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		let height = try XCTUnwrap(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" })
+		let initial = height.constant
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		func tap(_ title: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+			key.sendActions(for: .touchUpInside)
+			controller.viewWillLayoutSubviews()
+		}
+		try tap("z")
+		try tap("m")
+		XCTAssertEqual(height.constant, initial + 40)
+		let saves = keys.filter { $0.currentTitle == "保存" && !$0.isHidden }
+		XCTAssertEqual(saves.count, 2)
+		XCTAssertTrue(saves.allSatisfy { !$0.isEnabled })
+		for letter in "imde" { try tap(String(letter)) }
+		XCTAssertTrue(saves.allSatisfy { !$0.isEnabled })
+		let space = try XCTUnwrap(keys.first { $0.subviews.contains { ($0 as? UILabel)?.text == "五" } })
+		space.sendActions(for: .touchUpInside)
+		XCTAssertTrue(saves.allSatisfy { $0.isEnabled })
+		XCTAssertNil(controller.document.marked)
+		try tap("取消")
+		XCTAssertEqual(controller.document.committed, "原文")
+		XCTAssertNil(controller.document.marked)
+		XCTAssertEqual(height.constant, initial)
+		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
+	}
+
 	func testSystemFooterDoesNotDependOnConnectionOrRotation() {
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 402, height: 874)))
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 874, height: 402)))

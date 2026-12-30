@@ -34,6 +34,14 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./ios/scripts/prepare-i
 
 个人签名到期后需重新通过 Xcode 部署，以 Xcode 显示的签名有效期为准。签名和 Bundle Identifier 可以在 Xcode 工程中直接修改并提交。
 
+## 手动造词
+
+输入 `zm`，键盘顶部会增加一行。与普通输入一样，点击候选或按空格确认后才会追加到草稿。四码只有一个候选时也需确认。退格先删编码，再逐字删除草稿。草稿和编码不会上屏。
+
+至少组出两个汉字且没有待选编码时，候选栏显示生成的五笔码。点「保存」或按右下角的保存键，新词即可使用。重复或保存失败时保留草稿。点「取消」、切换输入框或离开键盘会放弃草稿。
+
+新词保存在键盘私有目录的 `frequencies.txt`，初始词频为 1，可随个人词频同步。不生成拼音，也不写入 `manual.txt`。单独输入 `z` 时前缀只显示在键盘上，按回车仍可提交。
+
 ## 键盘验收
 
 - 五笔输入 `imde`，点击「没有」上屏；四码唯一候选仍需确认。
@@ -53,7 +61,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./ios/scripts/prepare-i
 
 输入状态和提交规则复用 `core.Engine`；`ios/mobile` 适配触摸选词、翻页、字面符号和候选页数据，并禁止桌面端 Shift 模式切换及分号临时拼音入口。基础词库每个扩展进程加载一次，会话独立，C 返回的 JSON 缓冲区由 Swift 释放。Go GC 使用 24 MiB 软内存目标；这不限制整个键盘的内存。Mac 联动测试（含反复创建/释放 200 个会话）测得最大 RSS 约 44 MiB、峰值 memory footprint 约 36 MiB；不含 UIKit，不能替代真机测量。
 
-暂不包含桌面端 Session 层的手动造词、外部查询、计算器、日历和滑行输入。App 与键盘通过共享钥匙串交换同步配置和状态，待选状态仅保存在当前扩展会话。与桌面端的完整功能对比见[平台差异](platforms.md)。
+暂不包含桌面端 Session 层的外部查询、计算器、日历和滑行输入。App 与键盘通过共享钥匙串交换同步配置和状态，待选状态仅保存在当前扩展会话。与桌面端的完整功能对比见[平台差异](platforms.md)。
 
 ## 本机验证
 

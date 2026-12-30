@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"os"
 	"strconv"
 	"testing"
 	"testing/fstest"
@@ -155,5 +156,89 @@ func TestContinuousCandidatesLimitedTo30(t *testing.T) {
 	r = e.Request("select-candidate", 0, "29")
 	if r.Commit != "29" || r.Code != "" || len(r.Candidates) != 0 {
 		t.Fatalf("点击原分页之外的候选：%+v", r)
+	}
+}
+
+func TestWubiPhrase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/wubi", []byte("你\twqiy\n好\tvbg\n你好\twqvb\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/pinyin", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	base, err := core.LoadDictionary(dir+"/wubi", dir+"/pinyin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *Engine {
+		k, err := core.NewKeyboard(base, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewKeyboard(k)
+	}
+	e := open()
+	if r := typeText(e, "zm"); !r.Composing || r.Code != "" || r.Commit != "" {
+		t.Fatal(r)
+	}
+	for _, key := range []core.Key{core.Backspace, core.Space, core.Enter} {
+		if r := e.Request("key", key, ""); !r.Handled || !r.Composing || r.Commit != "" {
+			t.Fatal(r)
+		}
+	}
+	if r := typeText(e, "wqiy"); r.Total != 1 || r.Code != "wqiy" || r.Phrase != "" || r.Commit != "" {
+		t.Fatal(r)
+	}
+	if r := e.Request("key", core.Space, ""); r.Phrase != "你" || r.Code != "" || r.Commit != "" {
+		t.Fatal(r)
+	}
+	typeText(e, "v")
+	if r := e.Request("literal", 0, "3"); r.Code != "v" || r.Commit != "" || r.Phrase != "你" {
+		t.Fatal(r)
+	}
+	if r := e.Request("key", core.Enter, ""); r.Code != "v" || r.Saved {
+		t.Fatal(r)
+	}
+	if r := e.Request("select-candidate", 0, "0"); r.Phrase != "你好" || r.PhraseCode != "wqvb" {
+		t.Fatal(r)
+	}
+	if r := e.Request("save", 0, ""); r.Error != "词条已存在" || r.Phrase != "你好" {
+		t.Fatal(r)
+	}
+	typeText(e, "a")
+	for _, want := range []string{"你好", "你", ""} {
+		if r := e.Request("key", core.Backspace, ""); r.Phrase != want || r.Code != "" {
+			t.Fatal(r)
+		}
+	}
+	typeText(e, "v")
+	e.Request("key", core.Space, "")
+	if r := typeText(e, "wqvb"); r.Total != 1 || r.Code != "wqvb" || r.Phrase != "好" {
+		t.Fatal(r)
+	}
+	if r := e.Request("select-candidate", 0, "0"); r.Phrase != "好你好" || r.PhraseCode != "vwvb" {
+		t.Fatal(r)
+	}
+	if r := e.Request("key", core.Enter, ""); !r.Saved || r.Composing || r.Commit != "" || !r.Handled {
+		t.Fatal(r)
+	}
+	for _, session := range []*Engine{e, open()} {
+		if r := typeText(session, "vwvb"); r.Total != 1 || r.Candidates[0] != "好你好" || r.Commit != "" {
+			t.Fatal(r)
+		}
+		session.Request("discard", 0, "")
+	}
+	typeText(e, "zmvwvb")
+	e.Request("key", core.Space, "")
+	if r := e.Request("save", 0, ""); r.Error != "词条已存在" || !r.Composing {
+		t.Fatal(r)
+	}
+	if r := e.Request("discard", 0, ""); r.Composing || r.Phrase != "" || r.Commit != "" {
+		t.Fatal(r)
+	}
+	u, err := core.LoadUser(dir)
+	if err != nil || len(u.Counts) != 1 || u.Counts["好你好"] != 1 {
+		t.Fatal(u, err)
 	}
 }

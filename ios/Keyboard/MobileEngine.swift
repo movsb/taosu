@@ -5,6 +5,13 @@ struct MobileView: Decodable {
 		var text: String
 		var hint: String
 	}
+	var composing = false
+	var phrase = ""
+	var phraseCode = ""
+	var saved = false
+	var canSave: Bool { composing && code.isEmpty && phrase.count >= 2 }
+	// Keep the command prefix local so entering zm cannot replace a host selection.
+	var hostCode: String { composing || code == "z" ? "" : code }
 	var handled = false
 	var commit = ""
 	var code = ""

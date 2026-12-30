@@ -15,6 +15,10 @@ type Row struct {
 }
 
 type Response struct {
+	Composing  bool     `json:"composing"`
+	Phrase     string   `json:"phrase"`
+	PhraseCode string   `json:"phraseCode"`
+	Saved      bool     `json:"saved"`
 	Handled    bool     `json:"handled"`
 	Commit     string   `json:"commit"`
 	Code       string   `json:"code"`
@@ -27,15 +31,33 @@ type Response struct {
 
 const candidateLimit = 30
 
-type Engine struct{ engine *core.Engine }
+type Engine struct {
+	engine    *core.Engine
+	keyboard  *core.Keyboard
+	composing bool
+	phrase    string
+}
 
-func (e *Engine) OnConfirm(f func(string)) { e.engine.OnConfirm(f) }
+func NewKeyboard(k *core.Keyboard) *Engine {
+	e := New(k.Lookup)
+	e.keyboard = k
+	e.OnConfirm(k.Usage.Record)
+	return e
+}
+
+func (e *Engine) OnConfirm(f func(string)) {
+	e.engine.OnConfirm(func(word string) {
+		if !e.composing && f != nil {
+			f(word)
+		}
+	})
+}
 
 func New(lookup core.Lookup) *Engine {
 	if lookup == nil {
-		return &Engine{core.NewEngine(nil)}
+		return &Engine{engine: core.NewEngine(nil)}
 	}
-	return &Engine{core.NewEngine(func(mode core.Mode, code string) []core.Candidate {
+	return &Engine{engine: core.NewEngine(func(mode core.Mode, code string) []core.Candidate {
 		values := lookup(mode, code)
 		if len(values) > candidateLimit {
 			// Keep the mobile list bounded before serialization and selection.
@@ -49,11 +71,33 @@ func New(lookup core.Lookup) *Engine {
 // Request keeps UI-only actions separate from literal symbol keys. In particular,
 // tapping a number must never select a candidate or turn punctuation into paging.
 func (e *Engine) Request(action string, key core.Key, text string) Response {
+	if action == "discard" || action == "key" && key == core.Escape && e.composing {
+		e.engine.Discard()
+		e.composing, e.phrase = false, ""
+		return e.response(core.Result{Handled: true}, "")
+	}
+	if !e.composing && action == "key" && key == core.Text && text == "m" && e.engine.Code() == "z" {
+		e.engine.Discard()
+		e.composing = true
+		return e.response(core.Result{Handled: true}, "")
+	}
+	if e.composing {
+		switch {
+		case action == "save" || action == "key" && key == core.Enter:
+			return e.save()
+		case action == "literal" || action == "key" && key == core.Text && (len(text) != 1 || text[0] < 'a' || text[0] > 'z'):
+			return e.response(core.Result{}, "造词仅支持汉字")
+		case action == "key" && key == core.Backspace && e.engine.Code() == "":
+			_, size := utf8.DecodeLastRuneInString(e.phrase)
+			e.phrase = e.phrase[:len(e.phrase)-size]
+			return e.response(core.Result{}, "")
+		case (action == "commit" || action == "key" && key == core.Space) && len(e.engine.Candidates()) == 0:
+			return e.response(core.Result{}, "")
+		}
+	}
 	var result core.Result
 	switch action {
 	case "view":
-	case "discard":
-		e.engine.Discard()
 	case "commit":
 		result = e.engine.Handle(core.Event{Key: core.Space})
 	case "select":
@@ -109,13 +153,43 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 	default:
 		return e.response(core.Result{}, fmt.Sprintf("未知操作：%s", action))
 	}
+	if e.composing && result.Commit != "" {
+		if !core.IsHanzi(result.Commit) {
+			return e.response(core.Result{}, "造词仅支持汉字")
+		}
+		e.phrase += result.Commit
+		result.Commit = ""
+	}
 	return e.response(result, "")
+}
+
+func (e *Engine) save() Response {
+	if e.engine.Code() != "" {
+		return e.response(core.Result{}, "请先选字")
+	}
+	if utf8.RuneCountInString(e.phrase) < 2 {
+		return e.response(core.Result{}, "请至少输入两个汉字")
+	}
+	if e.keyboard == nil {
+		return e.response(core.Result{}, "本地存储不可用")
+	}
+	if err := e.keyboard.AddWubiPhrase(e.phrase); err != nil {
+		return e.response(core.Result{}, err.Error())
+	}
+	e.composing, e.phrase = false, ""
+	return Response{Handled: true, Saved: true}
 }
 
 func (e *Engine) page() int { return e.engine.Selected() / core.PageSize }
 func (e *Engine) response(result core.Result, message string) Response {
 	values := e.engine.Candidates()
 	r := Response{Handled: result.Handled, Commit: result.Commit, Code: e.engine.Code(), Page: e.page(), Total: len(values), Error: message}
+	if e.composing {
+		r.Handled, r.Composing, r.Phrase = true, true, e.phrase
+		if e.keyboard != nil && r.Code == "" {
+			r.PhraseCode = e.keyboard.PhraseCode(e.phrase)
+		}
+	}
 	for _, value := range values {
 		r.Candidates = append(r.Candidates, value.Text)
 	}

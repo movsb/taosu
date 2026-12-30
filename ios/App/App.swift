@@ -23,7 +23,7 @@ struct TaosuApp: App {
 					}
 					Section("功能说明") {
 						Text("五笔 86、候选翻页及数字符号。空格选首词，回车直接提交当前编码，例如输入 hello 后按回车即可上屏 hello。")
-						Text("暂不支持手动造词和扩展词库。个人签名到期后需通过 Xcode 重新部署。")
+						Text("输入 zm 进入造词，选字后点保存或按回车。暂不支持扩展词库。个人签名到期后需通过 Xcode 重新部署。")
 					}
 					Section("关于") {
 						NavigationLink("第三方许可") {

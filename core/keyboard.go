@@ -14,6 +14,7 @@ import (
 // the full bundled dictionary inside the memory-limited iOS extension.
 type Keyboard struct {
 	base    *Dictionary
+	roots   map[rune]string
 	Usage   *UserStore
 	Worker  *SyncWorker
 	current atomic.Pointer[keyboardIndex]
@@ -28,7 +29,11 @@ func NewKeyboard(base *Dictionary, dir string) (*Keyboard, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := &Keyboard{base: base, Usage: s}
+	k := &Keyboard{base: base, Usage: s, roots: make(map[rune]string)}
+	priorities := map[rune]dictionaryRow{}
+	for _, row := range base.wubi {
+		updateRoot(row, k.roots, priorities)
+	}
 	k.reload()
 	k.Worker = NewSyncWorker(s, k.reload)
 	go func() {
@@ -41,18 +46,54 @@ func NewKeyboard(base *Dictionary, dir string) (*Keyboard, error) {
 	return k, nil
 }
 func (k *Keyboard) reload() {
-	u, err := LoadUser(k.Usage.Directory)
-	if err != nil {
-		return
+	// Serialize publication with local additions and sync writes.
+	k.Usage.writeMu.Lock()
+	defer k.Usage.writeMu.Unlock()
+	if u, err := LoadUser(k.Usage.Directory); err == nil {
+		k.publish(u)
 	}
-	roots := map[rune]string{}
-	priorities := map[rune]dictionaryRow{}
-	for _, row := range k.base.wubi {
-		updateRoot(row, roots, priorities)
-	}
-	rows := frequencyRows(u, roots, k.base.Contains, 0)
+}
+
+func (k *Keyboard) publish(u *UserSnapshot) {
+	rows := frequencyRows(u, k.roots, k.base.Contains, 0)
 	k.current.Store(&keyboardIndex{u, newDictionary(rows, nil)})
 }
+
+func (k *Keyboard) PhraseCode(word string) string {
+	return PhraseCode(word, k.roots)
+}
+
+// Wubi-only phrases use the same durable supplemental index as synced words.
+func (k *Keyboard) AddWubiPhrase(word string) error {
+	code := k.PhraseCode(word)
+	if code == "" {
+		return errors.New("无法生成五笔编码")
+	}
+	if k.base.Contains(word) {
+		return errors.New("词条已存在")
+	}
+	s := k.Usage
+	return s.withSyncFiles(func(u *UserSnapshot) error {
+		if u.Excluded(word, code) {
+			return errors.New("词条已被排除")
+		}
+		if u.Counts[word] != 0 {
+			return errors.New("词条已存在")
+		}
+		u.Counts[word] = 1
+		if err := AtomicWrite(filepath.Join(s.Directory, "frequencies.txt"), frequencyData(u, s.syncEnabled())); err != nil {
+			return errors.New("保存失败，请重试")
+		}
+		s.mu.Lock()
+		s.refreshCounts(u.Counts)
+		s.lastRecord = time.Now()
+		s.mu.Unlock()
+		k.publish(u)
+		s.syncDirty()
+		return nil
+	})
+}
+
 func (k *Keyboard) Lookup(mode Mode, code string) []Candidate {
 	idx := k.current.Load()
 	values := k.base.Lookup(mode, code)

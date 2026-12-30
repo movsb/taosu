@@ -242,12 +242,16 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 	}
 }
 
-final class KeyboardViewController: UIInputViewController {
+class KeyboardViewController: UIInputViewController {
 	private let engine = MobileEngine()
 	private let composition = KeyboardComposition()
 	private var feedback: KeyboardFeedback?
 	private let contentView = UIView()
 	private let errorLabel = UILabel()
+	private let phraseLabel = UILabel()
+	private var cancelPhrase: KeyboardKey!
+	private var savePhrase: KeyboardKey!
+	private var phraseHeight: CGFloat { engine.view.composing ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
 	private let spaceHint = UILabel()
 	private var letterRows: [[KeyboardKey]] = []
@@ -321,6 +325,11 @@ final class KeyboardViewController: UIInputViewController {
 		errorLabel.textColor = .secondaryLabel
 		errorLabel.isHidden = true
 		contentView.addSubview(errorLabel)
+		phraseLabel.font = .systemFont(ofSize: 17)
+		phraseLabel.lineBreakMode = .byTruncatingHead
+		contentView.addSubview(phraseLabel)
+		cancelPhrase = addKey("取消", style: .plain, size: 16) { [weak self] in self?.perform("discard") }
+		savePhrase = addKey("保存", style: .plain, size: 16) { [weak self] in self?.perform("save") }
 
 		for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
 			letterRows.append(letters.map { character in
@@ -432,7 +441,7 @@ final class KeyboardViewController: UIInputViewController {
 
 	private func updateHeight() {
 		let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
-		let height = Self.totalHeight(width: width, showsGlobe: showsGlobeKey, compensated: compensated)
+		let height = Self.totalHeight(width: width, showsGlobe: showsGlobeKey, compensated: compensated) + phraseHeight
 		if let heightConstraint {
 			if heightConstraint.constant != height { heightConstraint.constant = height }
 		} else {
@@ -503,7 +512,7 @@ final class KeyboardViewController: UIInputViewController {
 		let modern: Bool
 		if #available(iOS 26.0, *) { modern = true } else { modern = false }
 		let rowGap: CGFloat = landscape ? 7 : modern ? 11 : 10
-		let header: CGFloat = landscape ? 32 : modern ? 36 + topInset : 46
+		let header: CGFloat = (landscape ? 32 : modern ? 36 + topInset : 46) + phraseHeight
 		let bottomInset: CGFloat = 7
 		let footer: CGFloat = showsGlobeKey ? (landscape ? 30 : 40) : 0
 		// Use the allocated content area for keys; the requested height above
@@ -550,7 +559,11 @@ final class KeyboardViewController: UIInputViewController {
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
 
-		let candidateTop: CGFloat = modern && !landscape ? topInset : 3
+		let phraseTop: CGFloat = modern && !landscape ? topInset : 3
+		cancelPhrase.frame = CGRect(x: margin, y: phraseTop, width: 56, height: phraseHeight)
+		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
+		phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
+		let candidateTop = phraseTop + phraseHeight
 		let candidateHeight = header - 3 - candidateTop
 		errorLabel.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
 		candidateBar.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
@@ -571,7 +584,7 @@ final class KeyboardViewController: UIInputViewController {
 		let result = engine.request(action, key: key, text: text, index: index)
 		updatingText = true
 		if result.error.isEmpty {
-			composition.update(code: result.code, commit: result.commit, proxy: textDocumentProxy)
+			composition.update(code: result.hostCode, commit: result.commit, proxy: textDocumentProxy)
 		}
 		if result.error.isEmpty && !result.handled && action == "key" {
 			switch key {
@@ -584,13 +597,41 @@ final class KeyboardViewController: UIInputViewController {
 		}
 		updatingText = false
 		render()
+		if result.saved {
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+				guard let self, self.engine.view.saved else { return }
+				self.engine.request("view")
+				self.render()
+			}
+		}
 	}
 
 	private func render() {
 		let current = engine.view
 		let active = !current.code.isEmpty
-		errorLabel.text = current.error
-		errorLabel.isHidden = current.error.isEmpty
+		phraseLabel.isHidden = !current.composing
+		cancelPhrase.isHidden = !current.composing
+		savePhrase.isHidden = !current.composing
+		savePhrase.isEnabled = current.canSave
+		returnButton.isEnabled = !current.composing || current.canSave
+		for button in [layoutButton, symbolPageButton, commaButton] {
+			button?.isEnabled = !current.composing
+		}
+		let draft = current.phrase.isEmpty && !active ? "请输入词语" : current.phrase
+		phraseLabel.text = "造词：" + draft + (active ? "  " + current.code : "")
+		var message = current.error
+		if message.isEmpty {
+			if current.saved {
+				message = "已添加"
+			} else if current.composing && !active && current.phrase.count >= 2 {
+				message = current.phraseCode.isEmpty ? "无法生成五笔编码" : "五笔：" + current.phraseCode
+			} else if !current.composing && current.code == "z" {
+				message = "z"
+			}
+		}
+		errorLabel.text = message
+		errorLabel.isHidden = message.isEmpty
+		candidateBar.isHidden = !message.isEmpty
 		candidateBar.update(words: current.candidates ?? [], code: current.code)
 		for row in letterRows { for key in row { key.isHidden = symbols } }
 		let symbolValues = ["1234567890", "-/:;()¥&@\"", "。，？！、"]
@@ -605,7 +646,11 @@ final class KeyboardViewController: UIInputViewController {
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
 		let returnTitle = active ? "原码" : titles[textDocumentProxy.returnKeyType ?? .default] ?? "换行"
-		if active || textDocumentProxy.returnKeyType == nil || textDocumentProxy.returnKeyType == .default {
+		if current.composing {
+			returnButton.setImage(nil, for: .normal)
+			returnButton.setTitle("保存", for: .normal)
+			returnButton.accessibilityLabel = "保存"
+		} else if active || textDocumentProxy.returnKeyType == nil || textDocumentProxy.returnKeyType == .default {
 			returnButton.icon("return", label: returnTitle)
 		} else {
 			returnButton.setImage(nil, for: .normal)
@@ -660,6 +705,7 @@ final class KeyboardViewController: UIInputViewController {
 		stopDeleting()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
+		render()
 	}
 
 	private func startSync() {

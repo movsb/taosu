@@ -50,13 +50,11 @@ func TaosuCreate(directory *C.char) C.uint64_t {
 		return 0
 	}
 	state.next++
-	lookup := state.dictionary.Lookup
+	var engine *mobile.Engine
 	if state.keyboard != nil {
-		lookup = state.keyboard.Lookup
-	}
-	engine := mobile.New(lookup)
-	if state.keyboard != nil {
-		engine.OnConfirm(state.keyboard.Usage.Record)
+		engine = mobile.NewKeyboard(state.keyboard)
+	} else {
+		engine = mobile.New(state.dictionary.Lookup)
 	}
 	state.engines[state.next] = engine
 	return C.uint64_t(state.next)

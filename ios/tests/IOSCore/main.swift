@@ -51,3 +51,17 @@ for host in ["172.15.255.255", "172.32.0.1", "192.168.1.2.example.com", "10.0.0.
 }
 settings.server = "https://example.com"
 precondition(settings.endpoint != nil)
+
+type("z", into: engine)
+precondition(engine.view.hostCode.isEmpty)
+type("m", into: engine)
+precondition(engine.view.composing && !engine.view.canSave)
+type("imde", into: engine)
+precondition(engine.view.hostCode.isEmpty)
+precondition(engine.view.code == "imde" && engine.view.phrase.isEmpty && !engine.view.canSave)
+engine.request("key", key: .space)
+precondition(engine.view.phrase == "没有" && engine.view.canSave && engine.view.commit.isEmpty)
+precondition(!engine.request("save").error.isEmpty && engine.view.phrase == "没有")
+engine.request("discard")
+precondition(!engine.view.composing && engine.view.phrase.isEmpty)
+print("PASS: zm 造词、隐藏预编辑、保存失败保留草稿及取消")
