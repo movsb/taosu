@@ -125,12 +125,15 @@ final class KeyboardComposition {
 	func update(code: String, commit: String, proxy: UITextDocumentProxy) {
 		if !commit.isEmpty {
 			if hasMarkedText {
-				proxy.setMarkedText(commit, selectedRange: NSRange(location: commit.utf16.count, length: 0))
+				// Some hosts (e.g. Flutter text fields) do not replace the marked
+				// range when insertText is called directly, and unmarkText after
+				// marking the commit can drop the first commit. Clear the preedit,
+				// then insert the committed text explicitly.
+				proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
 				proxy.unmarkText()
 				hasMarkedText = false
-			} else {
-				proxy.insertText(commit)
 			}
+			proxy.insertText(commit)
 		}
 		if !code.isEmpty {
 			proxy.setMarkedText(code, selectedRange: NSRange(location: code.utf16.count, length: 0))
@@ -264,6 +267,7 @@ final class KeyboardViewController: UIInputViewController {
 	private static var lastDocumentIdentifier: UUID?
 	private var compensated = false
 	private var resolvedMode = false
+	private var updatingText = false
 
 	// needsInputModeSwitchKey is undefined until the proxy is connected. Face ID
 	// phones always have the system globe/dictation footer. Resolve that from
@@ -564,6 +568,7 @@ final class KeyboardViewController: UIInputViewController {
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
 		view.accessibilityValue = "mode=\(mode) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
 		let result = engine.request(action, key: key, text: text, index: index)
+		updatingText = true
 		if result.error.isEmpty {
 			composition.update(code: result.code, commit: result.commit, proxy: textDocumentProxy)
 		}
@@ -576,6 +581,7 @@ final class KeyboardViewController: UIInputViewController {
 			default: break
 			}
 		}
+		updatingText = false
 		render()
 	}
 
@@ -637,12 +643,14 @@ final class KeyboardViewController: UIInputViewController {
 	override func textWillChange(_ textInput: UITextInput?) {
 		super.textWillChange(textInput)
 		stopDeleting()
+		guard !updatingText else { return }
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		if isViewLoaded { render() }
 	}
 	override func textDidChange(_ textInput: UITextInput?) {
 		super.textDidChange(textInput)
+		guard !updatingText else { return }
 		if isViewLoaded { render() }
 	}
 	override func viewWillDisappear(_ animated: Bool) {
