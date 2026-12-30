@@ -1,0 +1,48 @@
+import Foundation
+
+struct MobileView: Decodable {
+	struct Row: Decodable {
+		var text: String
+		var hint: String
+	}
+	var handled = false
+	var commit = ""
+	var code = ""
+	var rows: [Row]? = []
+	var candidates: [String]? = []
+	var page = 0
+	var total = 0
+	var error = ""
+}
+
+final class MobileEngine {
+	enum Key: Int32 {
+		case other, text, space, tab, enter, escape, backspace, up, down
+	}
+	private let handle: UInt64
+	private(set) var view = MobileView()
+	init() {
+		handle = TaosuCreate()
+		_ = request("view")
+	}
+	deinit { TaosuDestroy(handle) }
+	@discardableResult
+	func request(_ action: String, key: Key = .other, text: String = "", index: Int? = nil) -> MobileView {
+		guard handle != 0 else {
+			view.error = "词库加载失败，请重新构建安装"
+			return view
+		}
+		guard let pointer = TaosuRequest(handle, action, index.map { Int32($0) } ?? key.rawValue, text) else {
+			view.error = "输入核心未返回结果"
+			return view
+		}
+		defer { TaosuFree(pointer) }
+		do {
+			view = try JSONDecoder().decode(MobileView.self, from: Data(String(cString: pointer).utf8))
+		} catch {
+			view = MobileView()
+			view.error = "输入结果读取失败"
+		}
+		return view
+	}
+}

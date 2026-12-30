@@ -1,0 +1,40 @@
+import Foundation
+
+func type(_ text: String, into engine: MobileEngine) {
+	for character in text {
+		let result = engine.request("key", key: .text, text: String(character))
+		precondition(result.error.isEmpty, result.error)
+	}
+}
+let engine = MobileEngine()
+precondition(engine.view.error.isEmpty, engine.view.error)
+type("imde", into: engine)
+let index = engine.view.rows!.firstIndex { $0.text == "没有" }!
+precondition(engine.request("select", index: index).commit == "没有")
+precondition(engine.view.code.isEmpty)
+type("imde", into: engine)
+precondition(engine.request("key", key: .enter).commit == "imde")
+type("hello", into: engine)
+precondition(engine.request("key", key: .enter).commit == "hello")
+precondition(engine.view.code.isEmpty)
+type("imde", into: engine)
+precondition(engine.request("literal", text: "3").commit == "没有3")
+precondition(engine.request("key", key: .text, text: ";").commit == "；")
+let other = MobileEngine()
+precondition(other.view.code.isEmpty)
+type("a", into: other)
+precondition(other.view.total > 5)
+other.request("next")
+precondition(other.view.page == 1)
+other.request("previous")
+precondition(other.view.page == 0)
+other.request("discard")
+precondition(other.view.code.isEmpty)
+precondition(!other.request("key", key: .backspace).handled)
+precondition(!other.request("select", index: 0).error.isEmpty)
+for _ in 0..<200 {
+	let temporary = MobileEngine()
+	type("imde", into: temporary)
+	precondition(temporary.request("commit").commit == "没有")
+}
+print("PASS: Swift → C → Go，五笔、回车提交编码、触摸选词、符号提交、翻页、会话隔离及释放")

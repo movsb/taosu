@@ -1,0 +1,159 @@
+package mobile
+
+import (
+	"strconv"
+	"testing"
+	"testing/fstest"
+
+	"taosu/core"
+	"taosu/dicts"
+)
+
+func typeText(e *Engine, text string) Response {
+	var result Response
+	for _, c := range text {
+		result = e.Request("key", core.Text, string(c))
+	}
+	return result
+}
+
+func TestBundledInput(t *testing.T) {
+	dictionary, err := core.LoadBundledDictionary(dicts.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := New(dictionary.Lookup)
+	typeText(e, "imde")
+	if r := e.Request("commit", 0, ""); r.Commit != "没有" || r.Code != "" {
+		t.Fatalf("五笔提交：%+v", r)
+	}
+	typeText(e, "imde")
+	if r := e.Request("literal", 0, "3"); r.Commit != "没有3" || r.Code != "" {
+		t.Fatalf("五笔与数字：%+v", r)
+	}
+	typeText(e, "imde")
+	if r := e.Request("literal", 0, "，"); r.Commit != "没有，" {
+		t.Fatalf("标点不能翻页：%+v", r)
+	}
+	typeText(e, "imde")
+	if r := e.Request("key", core.Enter, ""); r.Commit != "imde" || r.Code != "" {
+		t.Fatalf("有中文候选时回车仍提交编码：%+v", r)
+	}
+}
+
+func TestTouchActions(t *testing.T) {
+	e := New(func(_ core.Mode, code string) []core.Candidate {
+		if code != "a" {
+			return nil
+		}
+		return []core.Candidate{{Text: "工"}, {Text: "式"}, {Text: "戒"}, {Text: "芽"}, {Text: "苇"}, {Text: "花"}}
+	})
+	for _, action := range []string{"previous", "next"} {
+		if r := e.Request(action, 0, ""); r.Commit != "" || r.Code != "" {
+			t.Fatalf("空闲翻页应无副作用：%+v", r)
+		}
+	}
+	typeText(e, "a")
+	if r := e.Request("next", 0, ""); r.Page != 1 || len(r.Rows) != 1 || r.Rows[0].Text != "花" {
+		t.Fatalf("下一页：%+v", r)
+	}
+	if r := e.Request("select", 1, ""); r.Error == "" || r.Code != "a" {
+		t.Fatalf("拒绝失效候选：%+v", r)
+	}
+	if r := e.Request("select", 0, ""); r.Commit != "花" || r.Code != "" {
+		t.Fatalf("触摸按当前页选词：%+v", r)
+	}
+	typeText(e, "a")
+	if r := e.Request("literal", 0, "2"); r.Commit != "工2" {
+		t.Fatalf("数字不应选择第二候选：%+v", r)
+	}
+	typeText(e, "a")
+	if r := e.Request("key", core.Enter, ""); r.Commit != "a" {
+		t.Fatalf("回车提交原码：%+v", r)
+	}
+	typeText(e, "a")
+	e.Request("discard", 0, "")
+	if r := e.Request("key", core.Backspace, ""); r.Handled {
+		t.Fatalf("空闲退格应交给宿主：%+v", r)
+	}
+
+}
+
+func TestInvalidInputPreservesComposition(t *testing.T) {
+	e := New(nil)
+	typeText(e, "abc")
+	for _, input := range []struct {
+		action string
+		key    core.Key
+		text   string
+	}{
+		{"key", core.Text, "ab"},
+		{"key", core.Text, ""},
+		{"key", core.Text, string([]byte{0xff})},
+		{"key", 255, ""},
+		{"key", core.Space, "a"},
+		{"literal", 0, ""},
+		{"literal", 0, "ab"},
+		{"select", 255, ""},
+		{"unknown", 0, ""},
+	} {
+		r := e.Request(input.action, input.key, input.text)
+		if r.Error == "" || r.Code != "abc" || r.Commit != "" {
+			t.Fatalf("%+v：%+v", input, r)
+		}
+	}
+}
+
+func TestMissingBundledDictionary(t *testing.T) {
+	if _, err := core.LoadBundledDictionary(fstest.MapFS{}); err == nil {
+		t.Fatal("缺少词库应返回错误")
+	}
+}
+
+func TestWubiOnlyAndRawReturn(t *testing.T) {
+	e := New(nil)
+	typeText(e, "hello")
+	for _, key := range []core.Key{core.LeftShift, core.RightShift} {
+		r := e.Request("key", key, "")
+		if r.Error == "" || r.Code != "hello" || e.engine.Mode() != core.Wubi {
+			t.Fatalf("不能切换英文或拼音：%+v", r)
+		}
+	}
+	if r := e.Request("key", core.Enter, ""); r.Commit != "hello" || r.Code != "" {
+		t.Fatalf("回车直接提交英文编码：%+v", r)
+	}
+	if r := e.Request("key", core.Enter, ""); r.Handled || r.Commit != "" {
+		t.Fatalf("空闲回车应交给宿主换行：%+v", r)
+	}
+	if r := e.Request("key", core.Text, ";"); r.Commit != "；" || e.engine.Mode() != core.Wubi {
+		t.Fatalf("分号不能进入临时拼音：%+v", r)
+	}
+}
+
+func TestContinuousCandidatesLimitedTo30(t *testing.T) {
+	values := make([]core.Candidate, 400)
+	for i := range values {
+		values[i].Text = strconv.Itoa(i)
+	}
+	e := New(func(_ core.Mode, code string) []core.Candidate { return values })
+	r := typeText(e, "a")
+	if len(r.Candidates) != 30 || r.Candidates[29] != "29" || r.Total != 30 || r.Page != 0 {
+		t.Fatalf("连续候选列表：%+v", r)
+	}
+	for _, index := range []string{"-1", "30", "399", "invalid"} {
+		r = e.Request("select-candidate", 0, index)
+		if r.Error == "" || r.Code != "a" || r.Page != 0 {
+			t.Fatalf("无效索引改变输入状态：%+v", r)
+		}
+	}
+	for i := 0; i < 10; i++ {
+		r = e.Request("next", 0, "")
+	}
+	if r.Page != 5 || len(r.Rows) != 5 || r.Total != 30 {
+		t.Fatalf("不能访问截断后的候选页：%+v", r)
+	}
+	r = e.Request("select-candidate", 0, "29")
+	if r.Commit != "29" || r.Code != "" || len(r.Candidates) != 0 {
+		t.Fatalf("点击原分页之外的候选：%+v", r)
+	}
+}

@@ -1,0 +1,243 @@
+import XCTest
+
+final class KeyboardWindowTests: XCTestCase {
+	private func globe(in app: XCUIApplication) -> XCUIElement {
+		app.buttons.matching(NSPredicate(format: "label MATCHES[c] %@", "Next keyboard|下一个键盘|下一键盘|切换系统键盘")).firstMatch
+	}
+
+	private func selectTaosu(in app: XCUIApplication) {
+		let switcher = globe(in: app)
+		XCTAssertTrue(switcher.waitForExistence(timeout: 5), app.debugDescription)
+		switcher.press(forDuration: 1)
+		let choice = app.tables.staticTexts["桃酥"]
+		XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+		choice.tap()
+		XCTAssertTrue(app.otherElements["taosu-keyboard"].waitForExistence(timeout: 5), app.debugDescription)
+	}
+
+	private func hostHeight(in app: XCUIApplication) -> CGFloat {
+		let switcher = globe(in: app)
+		let frames = app.otherElements.containing(.button, identifier: switcher.label)
+			.allElementsBoundByIndex.map { $0.frame }.filter {
+				$0.minY > 100 && abs($0.maxY - app.frame.maxY) < 2 && abs($0.width - app.frame.width) < 2
+			}
+		XCTAssertFalse(frames.isEmpty, app.debugDescription)
+		return frames.map { $0.height }.max() ?? 0
+	}
+
+	private func capture(_ name: String, app: XCUIApplication) {
+		let screenshot = XCTAttachment(screenshot: app.screenshot())
+		screenshot.name = name
+		screenshot.lifetime = .keepAlways
+		add(screenshot)
+	}
+
+	// Fresh simulator runtimes have no third-party keyboards enabled.
+	func test00EnableKeyboardInSimulatorSettings() {
+		continueAfterFailure = false
+		let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+		settings.launch()
+		for _ in 0..<5 {
+			let back = settings.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Settings", "General", "Keyboard", "设置", "通用", "键盘"])).firstMatch
+			if !back.exists { break }
+			back.tap()
+		}
+		func open(_ names: [String]) {
+			let rowNames = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label BEGINSWITH %@", $0) })
+			let cell = settings.cells.matching(rowNames).firstMatch
+			let item = cell.exists ? cell : settings.staticTexts.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+			for _ in 0..<6 {
+				if item.exists {
+					let frame = item.frame
+					if frame.width > 0 && frame.height > 0 && frame.midY > 130 && frame.midY < settings.frame.maxY - 40 { break }
+					if frame.midY < 130 {
+						settings.swipeDown()
+						continue
+					}
+				}
+				settings.swipeUp()
+			}
+			XCTAssertTrue(item.waitForExistence(timeout: 5), settings.debugDescription)
+			let frame = item.frame
+			print("Settings row: \(names), frame: \(frame)")
+			settings.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+		}
+		open(["General", "通用"])
+		open(["Keyboard", "键盘"])
+		open(["Keyboards", "键盘"])
+		if !settings.staticTexts["桃酥"].exists {
+			open(["Add New Keyboard", "Add New Keyboard…", "Add New Keyboard...", "添加新键盘…", "添加新键盘..."])
+			open(["桃酥"])
+		}
+		XCTAssertTrue(settings.staticTexts["桃酥"].waitForExistence(timeout: 5), settings.debugDescription)
+	}
+
+	func testExtensionWindowHeightAcrossKeyboardSwitches() throws {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		let keyboard = app.otherElements["taosu-keyboard"]
+		if !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		globe(in: app).tap()
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+		let nativeHostHeight = hostHeight(in: app)
+		let nativeFirstKeyTop = app.keys["q"].frame.minY
+		capture("系统自带键盘的参考高度", app: app)
+		selectTaosu(in: app)
+		let initialHeight = keyboard.frame.height
+		let initialHostHeight = hostHeight(in: app)
+		XCTAssertEqual(app.buttons["q"].frame.minY, nativeFirstKeyTop, accuracy: 3, "第一排按键应与系统位置一致，顶部不应多一截空白")
+		XCTAssertEqual(initialHostHeight, nativeHostHeight, accuracy: 1, "总高度应与同一模拟器的系统键盘一致")
+		let enter = app.buttons["换行"]
+		XCTAssertTrue(enter.exists)
+		capture("首次显示的真实扩展窗口", app: app)
+		XCTAssertLessThanOrEqual(initialHeight, 310, "扩展内容窗口不应额外保留系统底栏的高度")
+		XCTAssertLessThanOrEqual(keyboard.frame.maxY - enter.frame.maxY, 12, "空格行下方不应留下大片空白")
+		for cycle in 0..<5 {
+			globe(in: app).tap()
+			selectTaosu(in: app)
+			XCTAssertEqual(hostHeight(in: app), initialHostHeight, accuracy: 1, "第 \(cycle + 1) 次切换后宿主高度改变")
+			XCTAssertEqual(keyboard.frame.height, initialHeight, accuracy: 2, "第 \(cycle + 1) 次切换后窗口高度改变")
+			XCTAssertLessThanOrEqual(keyboard.frame.maxY - enter.frame.maxY, 12)
+		}
+		capture("连续切换五次后的真实扩展窗口", app: app)
+	}
+	private struct LayoutSample {
+		let candidate: CGRect
+		let root: CGRect
+		let host: CGFloat
+		let firstKeyTop: CGFloat
+	}
+
+	private func candidateSpacing(_ app: XCUIApplication, _ name: String) throws -> LayoutSample {
+		let candidate = app.descendants(matching: .any).matching(identifier: "taosu-candidate-0").firstMatch
+		XCTAssertTrue(candidate.waitForExistence(timeout: 5))
+		let box = candidate.frame
+		capture(name, app: app)
+		let host = hostHeight(in: app)
+		let spacing = box.minY - (app.frame.maxY - host)
+		let keyboard = app.otherElements["taosu-keyboard"]
+		let root = keyboard.frame
+		let firstKeyTop = app.buttons["q"].frame.minY
+		print("CANDIDATE \(name) \(box) gap \(spacing) host \(host) root \(root) firstKey \(firstKeyTop) \(keyboard.value ?? "-")")
+		return LayoutSample(candidate: box, root: root, host: host, firstKeyTop: firstKeyTop)
+	}
+
+	func testCandidateTopAcrossKeyboardSwitch() throws {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		let keyboard = app.otherElements["taosu-keyboard"]
+		var baseline: LayoutSample?
+		func showKeyboard() {
+			app.launch()
+			XCTAssertTrue(field.waitForExistence(timeout: 10))
+			field.tap()
+		}
+		func sample(_ name: String) throws {
+			XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+			for letter in "im" { app.buttons[String(letter)].tap() }
+			let measured = try candidateSpacing(app, name)
+			if let baseline {
+				XCTAssertEqual(measured.candidate.minY, baseline.candidate.minY, accuracy: 1, "\(name) 候选栏顶部位置变化")
+				XCTAssertEqual(measured.candidate.height, baseline.candidate.height, accuracy: 1, "\(name) 候选词框高度变化")
+				XCTAssertEqual(measured.firstKeyTop, baseline.firstKeyTop, accuracy: 1, "\(name) 首排按键位置变化")
+				XCTAssertEqual(measured.root.maxY, baseline.root.maxY, accuracy: 1, "\(name) 扩展窗口底边位置变化")
+				XCTAssertEqual(measured.host, baseline.host, accuracy: 1, "\(name) 宿主键盘高度变化 \(measured.host) vs \(baseline.host)")
+			} else {
+				baseline = measured
+				if #available(iOS 26.0, *) {
+					XCTAssertEqual(measured.candidate.minY - (app.frame.maxY - measured.host), 17, accuracy: 1, "候选栏上方应保留系统顶部间距")
+				}
+			}
+			app.buttons["原码"].tap()
+		}
+		showKeyboard()
+		if !keyboard.waitForExistence(timeout: 3) {
+			selectTaosu(in: app)
+			try sample("从系统切入")
+			showKeyboard()
+		}
+		try sample("直接显示")
+		func reopen() {
+			app.staticTexts["dismiss-for-probe"].tap()
+			XCTAssertTrue(keyboard.waitForNonExistence(timeout: 4))
+			field.tap()
+		}
+		reopen()
+		try sample("收起后直接显示")
+		globe(in: app).tap()
+		selectTaosu(in: app)
+		try sample("切换返回")
+		reopen()
+		try sample("切换后收起再弹出")
+		showKeyboard()
+		try sample("再次直接显示")
+		globe(in: app).tap()
+		selectTaosu(in: app)
+		try sample("再次切换")
+		globe(in: app).tap()
+		showKeyboard()
+		selectTaosu(in: app)
+		try sample("从系统切入")
+
+	}
+
+	func testCandidateRendering() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		for letter in "im" { app.buttons[String(letter)].tap() }
+		XCTAssertTrue(app.buttons["原码"].waitForExistence(timeout: 5))
+		let strip = app.collectionViews["taosu-candidates"]
+		XCTAssertTrue(strip.exists)
+		let third = strip.descendants(matching: .any).matching(identifier: "taosu-candidate-2").firstMatch
+		let originalX = third.frame.minX
+		capture("连续候选首次显示", app: app)
+		let start = strip.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+		let end = strip.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.5))
+		start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+		let movement = originalX - third.frame.minX
+		XCTAssertGreaterThan(movement, 10, "短距离拖动也应移动候选词")
+		XCTAssertLessThan(movement, strip.frame.width * 0.3, "不应吸附或跳转一整页")
+		capture("松手后保持连续偏移", app: app)
+		strip.swipeLeft()
+		XCTAssertGreaterThan(strip.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "taosu-candidate-")).count, 0)
+		strip.swipeRight()
+		strip.descendants(matching: .any).matching(identifier: "taosu-candidate-1").firstMatch.tap()
+		XCTAssertEqual(field.value as? String, "没有")
+		globe(in: app).tap()
+		selectTaosu(in: app)
+		for letter in "im" { app.buttons[String(letter)].tap() }
+		capture("切换输入法后的顶部圆角", app: app)
+	}
+
+	func testWubiOnlyAndReturnCommitsCode() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		XCTAssertFalse(app.buttons["切换拼音"].exists)
+		XCTAssertFalse(app.buttons["切换英文"].exists)
+		for letter in "imde" { app.buttons[String(letter)].tap() }
+		let rawReturn = app.buttons["原码"]
+		XCTAssertTrue(rawReturn.waitForExistence(timeout: 5))
+		rawReturn.tap()
+		XCTAssertEqual(field.value as? String, "imde")
+		for letter in "hello" { app.buttons[String(letter)].tap() }
+		rawReturn.tap()
+		XCTAssertEqual(field.value as? String, "imdehello")
+		capture("五笔键盘回车提交原编码", app: app)
+	}
+
+}
