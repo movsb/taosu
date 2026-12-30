@@ -1,9 +1,36 @@
 import UIKit
 
+// The keyboard root view must itself adopt UIInputViewAudioFeedback, so the
+// system click follows the Keyboard Feedback sound setting and silent mode.
+private final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
+	var enableInputClicksWhenVisible: Bool { true }
+}
+
+private final class KeyboardFeedback {
+	private let haptic = UIImpactFeedbackGenerator(style: .light)
+	var hapticsAvailable: Bool {
+		didSet { if hapticsAvailable { haptic.prepare() } }
+	}
+
+	init(hapticsAvailable: Bool) {
+		self.hapticsAvailable = hapticsAvailable
+		if hapticsAvailable { haptic.prepare() }
+	}
+
+	func keyDown() {
+		UIDevice.current.playInputClick()
+		if hapticsAvailable {
+			haptic.impactOccurred()
+			haptic.prepare()
+		}
+	}
+}
+
 // Rounded, flat key caps matching the current system keyboard.
 private final class KeyboardKey: UIButton {
 	enum Style { case letter, function, plain }
 	let style: Style
+	var onTouchDown: (() -> Void)?
 
 	init(_ title: String, style: Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) {
 		self.style = style
@@ -19,6 +46,11 @@ private final class KeyboardKey: UIButton {
 	}
 
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+	override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+		let tracking = super.beginTracking(touch, with: event)
+		if tracking { onTouchDown?() }
+		return tracking
+	}
 	override var isHighlighted: Bool { didSet { refreshAppearance() } }
 	override var isEnabled: Bool { didSet { refreshAppearance() } }
 	override var isSelected: Bool { didSet { refreshAppearance() } }
@@ -178,6 +210,7 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 final class KeyboardViewController: UIInputViewController {
 	private let engine = MobileEngine()
 	private let composition = KeyboardComposition()
+	private var feedback: KeyboardFeedback?
 	private let contentView = UIView()
 	private let errorLabel = UILabel()
 	private let candidateBar = CandidateStrip()
@@ -221,7 +254,7 @@ final class KeyboardViewController: UIInputViewController {
 		// Configure the owned height before the host's first measurement. Using
 		// UIKit's initial full-screen frame until viewWillAppear can cache a
 		// different backdrop extent than subsequent keyboard switches.
-		super.loadView()
+		view = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
 		view.accessibilityIdentifier = "taosu-keyboard"
 		compensated = Self.hostBandActive
 		let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
@@ -231,6 +264,9 @@ final class KeyboardViewController: UIInputViewController {
 
 	override func viewDidLoad() {
 		super.viewDidLoad()
+		// Keyboard extensions may produce haptics only with open access; the
+		// system still decides using the Haptics and Vibration preferences.
+		feedback = KeyboardFeedback(hapticsAvailable: hasFullAccess)
 		contentView.accessibilityIdentifier = "taosu-keyboard-content"
 		contentView.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(contentView)
@@ -241,6 +277,7 @@ final class KeyboardViewController: UIInputViewController {
 			contentView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
 		])
 		candidateBar.select = { [weak self] index in
+			self?.feedback?.keyDown()
 			self?.perform("select-candidate", text: String(index))
 		}
 		contentView.addSubview(candidateBar)
@@ -300,6 +337,7 @@ final class KeyboardViewController: UIInputViewController {
 
 	private func addKey(_ title: String, style: KeyboardKey.Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) -> KeyboardKey {
 		let key = KeyboardKey(title, style: style, size: size, action: action)
+		key.onTouchDown = { [weak self] in self?.feedback?.keyDown() }
 		contentView.addSubview(key)
 		return key
 	}
@@ -393,6 +431,7 @@ final class KeyboardViewController: UIInputViewController {
 	override func viewWillAppear(_ animated: Bool) {
 		super.viewWillAppear(animated)
 		updateHeight()
+		feedback?.hapticsAvailable = hasFullAccess
 	}
 
 	override func viewWillLayoutSubviews() {
@@ -540,6 +579,7 @@ final class KeyboardViewController: UIInputViewController {
 			stopDeleting()
 			perform("key", key: .backspace)
 			deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
+				self?.feedback?.keyDown()
 				self?.perform("key", key: .backspace)
 			}
 		} else if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { stopDeleting() }

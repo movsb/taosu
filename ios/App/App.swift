@@ -8,7 +8,7 @@ struct TaosuApp: App {
 				Form {
 					Section("启用桃酥") {
 						Text("打开系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘，选择桃酥。输入时长按地球键切换。")
-						Text("本版本离线运行，无需开启「允许完全访问」。")
+						Text("本版本离线运行；输入和按键声音无需开启「允许完全访问」，开启后才会提供按键触感反馈（iOS 限制）。")
 							.accessibilityIdentifier("dismiss-for-probe")
 							.onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 					}
