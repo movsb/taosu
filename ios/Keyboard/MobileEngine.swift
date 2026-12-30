@@ -22,10 +22,16 @@ final class MobileEngine {
 	private let handle: UInt64
 	private(set) var view = MobileView()
 	init() {
-		handle = TaosuCreate()
+		#if os(iOS)
+		let path = URL.applicationSupportDirectory.appendingPathComponent("Taosu").path
+		handle = TaosuCreate(path)
+		#else
+		handle = TaosuCreate("")
+		#endif
 		_ = request("view")
 	}
 	deinit { TaosuDestroy(handle) }
+
 	@discardableResult
 	func request(_ action: String, key: Key = .other, text: String = "", index: Int? = nil) -> MobileView {
 		guard handle != 0 else {

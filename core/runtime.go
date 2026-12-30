@@ -29,6 +29,7 @@ type Runtime struct {
 	Resources, Directory string
 	dictionaryFiles      fs.FS
 	Usage                *UserStore
+	worker               *SyncWorker
 	Calculations         calculator.Memory
 	current              atomic.Pointer[Snapshot]
 	lastError            atomic.Pointer[string]
@@ -63,6 +64,8 @@ func NewRuntimeWithDictionaries(resources, directory string, files fs.FS) (*Runt
 	debug.FreeOSMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
+	r.worker = NewSyncWorker(usage, r.RequestReload)
+	r.worker.Start()
 	go r.run(ctx)
 	return r, nil
 }
@@ -306,6 +309,7 @@ func (r *Runtime) AddPhrase(word, reading string) error {
 	if err := r.Usage.AddPhrase(word, reading); err != nil {
 		return err
 	}
+	r.Usage.record(word, true)
 	r.RequestReload()
 	return nil
 }
@@ -319,9 +323,10 @@ func (r *Runtime) Exclude(word, code string) error {
 	if err != nil {
 		return err
 	}
+	r.Usage.syncDirty()
 	old := r.Snapshot()
 	r.publish(&Snapshot{Dictionary: old.Dictionary, User: user, Report: old.Report})
 	r.RequestReload()
 	return nil
 }
-func (r *Runtime) Close() error { r.cancel(); <-r.done; return r.Usage.Save() }
+func (r *Runtime) Close() error { r.worker.Stop(); r.cancel(); <-r.done; return r.Usage.Save() }

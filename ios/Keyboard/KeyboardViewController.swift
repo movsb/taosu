@@ -484,6 +484,7 @@ final class KeyboardViewController: UIInputViewController {
 		updateHeight()
 		feedback?.hapticsAvailable = hasFullAccess
 		feedback?.refreshSoundSetting()
+		startSync()
 	}
 
 	override func viewWillLayoutSubviews() {
@@ -655,8 +656,59 @@ final class KeyboardViewController: UIInputViewController {
 	}
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
+		TaosuSync(nil, nil)
 		stopDeleting()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 	}
+
+	private func startSync() {
+		TaosuSync(nil, nil)
+		do {
+			let legacy = URL.applicationSupportDirectory.appendingPathComponent("Taosu/sync.json")
+			var settings = try SyncKeychain.read(SyncKeychain.settings, as: SyncSettings.self)
+			if FileManager.default.fileExists(atPath: legacy.path) {
+				if settings == nil {
+					let old = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: legacy))
+					guard let server = old["server"], let token = old["token"] else { return }
+					let imported = SyncSettings(enabled: true, server: server, token: token)
+					guard imported.endpoint != nil else { return }
+					try SyncKeychain.write(imported, to: SyncKeychain.settings, insertOnly: true)
+					settings = imported
+				}
+				try FileManager.default.removeItem(at: legacy)
+			}
+			guard let config = settings, config.enabled, config.endpoint != nil else { return }
+			let last = try SyncKeychain.read(SyncKeychain.receipt, as: SyncReceipt.self)
+			let changed = last?.revision != config.revision
+			guard hasFullAccess else {
+				SyncKeychain.report(config.revision, "请允许桃酥键盘完全访问")
+				return
+			}
+			let request = KeyboardSyncRequest(server: config.server, token: config.token,
+				revision: config.revision, reset: config.reset,
+				force: changed || last?.success == nil || last?.message == "请允许桃酥键盘完全访问")
+			let data = try JSONEncoder().encode(request)
+			if changed { SyncKeychain.report(config.revision, "正在同步") }
+			let error = TaosuSync(String(decoding: data, as: UTF8.self)) { value, success in
+				guard let value, let id = UUID(uuidString: String(cString: value)) else { return }
+				SyncKeychain.report(id, success == 1 ? "同步成功" : "同步失败，稍后重试", success: success == 1)
+			}
+			if let error {
+				defer { TaosuFree(error) }
+				SyncKeychain.report(config.revision, String(cString: error))
+			}
+		} catch {
+			errorLabel.text = "无法读取同步设置，请在桃酥 App 中检查"
+			errorLabel.isHidden = false
+		}
+	}
+}
+
+private struct KeyboardSyncRequest: Encodable {
+	let server: String
+	let token: String
+	let revision: UUID
+	let reset: String?
+	let force: Bool
 }

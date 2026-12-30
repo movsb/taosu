@@ -3,3 +3,4 @@
 /ios/*.xcodeproj/xcuserdata/
 /ios/*.xcodeproj/project.xcworkspace/xcuserdata/
 /ios/Resources/ThirdPartyNotices.txt
+/data/

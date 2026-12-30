@@ -1,8 +1,8 @@
 # iOS 试验版
 
-包含 SwiftUI 宿主 App 和 UIKit 键盘扩展，最低 iOS 16。键盘通过 C ABI 在进程内调用 Go 输入核心，使用仓库自带的五笔及词表数据；不运行桌面后台服务，不使用网络或 App Groups。输入和系统按键声音无需「允许完全访问」；可选的「允许完全访问」仅用于启用按键触感反馈（iOS 限制键盘扩展在无完全访问时不能震动）。
+包含 SwiftUI 宿主 App 和 UIKit 键盘扩展，最低 iOS 16。键盘通过 C ABI 在进程内调用 Go 输入核心，使用仓库自带的五笔及词表数据；不运行桌面后台服务，不使用 App Groups，默认离线，个人词频保存在键盘私有目录。输入和系统按键声音无需「允许完全访问」；可选的「允许完全访问」用于按键触感和[自建同步](sync.md)。在桃酥 App 的「数据同步」中配置和测试连接，保存后重新调出键盘生效。未配置时不上传数据。
 
-当前已通过 Mac 上的 Swift → C → Go 联动测试、Xcode 的模拟器 Debug 构建和 iPhone arm64 Release 构建，宿主已在 iOS 18.6 和 iOS 27.3 模拟器安装并启动。已在模拟器启用并通过真实键盘切换及原码提交测试；签名安装和真机验收仍待完成。
+当前已通过 Mac 上的 Swift → C → Go 联动测试、Xcode 的模拟器 Debug 构建和 iPhone arm64 Release 构建，宿主已在 iOS 18.6 和 iOS 27.3 模拟器安装并启动。已在模拟器启用并通过真实键盘切换及原码提交测试；已在 iPhone 17 Pro Max 验证签名安装、启动和 App 与键盘之间的共享钥匙串双向读写。
 
 ## 准备工程
 
@@ -27,7 +27,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./ios/scripts/prepare-i
 
 1. 在 Xcode → Settings → Accounts 登录自己的 Apple 账号。
 2. 在 **Taosu 和 TaosuKeyboard 两个 target** 的 Signing & Capabilities 中选择自己的 Team。
-3. 若默认 Bundle Identifier 无法注册，修改为唯一标识；扩展须以宿主标识为前缀，例如 `com.yourname.taosu` 和 `com.yourname.taosu.keyboard`。不要添加 App Groups 能力。
+3. 若默认 Bundle Identifier 无法注册，修改为唯一标识；扩展须以宿主标识为前缀，例如 `com.yourname.taosu` 和 `com.yourname.taosu.keyboard`。两个 target 使用同一 Team、相同的 `TAOSU_SYNC_GROUP` 和 `Sync.entitlements`。无需添加 App Groups 能力。
 4. 连接 iPhone，按系统提示启用开发者模式、信任设备。选择 Taosu scheme 和 iPhone，运行。
 5. 手机打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘」，选择桃酥。
 6. 在桃酥 App 的测试输入框中长按地球键，切换到桃酥。
@@ -53,7 +53,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./ios/scripts/prepare-i
 
 输入状态和提交规则复用 `core.Engine`；`ios/mobile` 适配触摸选词、翻页、字面符号和候选页数据，并禁止桌面端 Shift 模式切换及分号临时拼音入口。基础词库每个扩展进程加载一次，会话独立，C 返回的 JSON 缓冲区由 Swift 释放。Go GC 使用 24 MiB 软内存目标；这不限制整个键盘的内存。Mac 联动测试（含反复创建/释放 200 个会话）测得最大 RSS 约 44 MiB、峰值 memory footprint 约 36 MiB；不含 UIKit，不能替代真机测量。
 
-暂不包含桌面端 Session 层的个人词频、手动造词、外部查询、计算器、日历、导入同步和滑行输入。App 与键盘不共享数据，待选状态仅保存在当前扩展会话。与桌面端的完整功能对比见[平台差异](platforms.md)。
+暂不包含桌面端 Session 层的手动造词、外部查询、计算器、日历和滑行输入。App 与键盘通过共享钥匙串交换同步配置和状态，待选状态仅保存在当前扩展会话。与桌面端的完整功能对比见[平台差异](platforms.md)。
 
 ## 本机验证
 

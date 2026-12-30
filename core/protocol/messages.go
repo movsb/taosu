@@ -1,5 +1,5 @@
-// Package protocol defines the dependency-free, fixed-layout Taosu binary protocol.
-// All integers are big-endian. See docs/core-protocol.md for the wire layout.
+// Package protocol defines the Taosu binary IPC and JSON sync protocols.
+// Binary IPC integers are big-endian. See docs/core-protocol.md for the wire layout.
 package protocol
 
 type Operation uint8

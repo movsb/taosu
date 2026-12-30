@@ -38,3 +38,16 @@ for _ in 0..<200 {
 	precondition(temporary.request("commit").commit == "没有")
 }
 print("PASS: Swift → C → Go，五笔、回车提交编码、触摸选词、符号提交、翻页、会话隔离及释放")
+
+var settings = SyncSettings()
+settings.token = String(repeating: "a", count: 26) + "." + String(repeating: "b", count: 52)
+for host in ["localhost", "127.0.0.1", "[::1]", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.2", "[fd12::1]"] {
+	settings.server = "http://\(host):8080"
+	precondition(settings.endpoint != nil, host)
+}
+for host in ["172.15.255.255", "172.32.0.1", "192.168.1.2.example.com", "10.0.0.1@localhost", "8.8.8.8", "[2001:db8::1]"] {
+	settings.server = "http://\(host):8080"
+	precondition(settings.endpoint == nil, host)
+}
+settings.server = "https://example.com"
+precondition(settings.endpoint != nil)

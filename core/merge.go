@@ -69,10 +69,13 @@ func MergeDictionary(base *Dictionary, user *UserSnapshot, enabled bool) (*Dicti
 // mergeDictionaryRows consumes parsed rows, avoiding a temporary indexed base
 // dictionary and another pair of full row arrays in the resident runtime.
 func mergeDictionaryRows(w, p []dictionaryRow, user *UserSnapshot, enabled bool) (*Dictionary, MergeReport) {
+	var hidden []dictionaryRow
 	filtered := w[:0]
 	for _, row := range w {
 		if !user.Excluded(row.text, row.code) {
 			filtered = append(filtered, row)
+		} else {
+			hidden = append(hidden, row)
 		}
 	}
 	clear(w[len(filtered):])
@@ -143,13 +146,7 @@ func mergeDictionaryRows(w, p []dictionaryRow, user *UserSnapshot, enabled bool)
 		if !ok || row.weight > old.weight || row.weight == old.weight && row.order < old.order {
 			before[row.code] = row
 		}
-		if utf8.RuneCountInString(row.text) == 1 && len(row.code) >= 2 && row.code[0] != 'z' {
-			c, _ := utf8.DecodeRuneInString(row.text)
-			old, ok := priorities[c]
-			if !ok || len(row.code) > len(old.code) || len(row.code) == len(old.code) && (row.weight > old.weight || row.weight == old.weight && row.order < old.order) {
-				roots[c], priorities[c] = row.code, row
-			}
-		}
+		updateRoot(row, roots, priorities)
 	}
 	report.ProtectedShortCodes = len(shorts)
 	if enabled {
@@ -188,6 +185,13 @@ func mergeDictionaryRows(w, p []dictionaryRow, user *UserSnapshot, enabled bool)
 			existing[row.text] = true
 		}
 	}
+	// Hidden single-character codes still contribute to other phrases.
+	// A hidden word with an existing code must not acquire a replacement.
+	for _, row := range hidden {
+		updateRoot(row, roots, priorities)
+		existing[row.text] = true
+	}
+	w = append(w, frequencyRows(user, roots, func(word string) bool { return existing[word] }, order)...)
 	d := newDictionary(w, p)
 	d.merged, d.completionWeights = enabled, frequencies
 	if enabled {
@@ -242,4 +246,32 @@ func (r MergeReport) Write(directory string) error {
 	}
 	md.WriteString("\n完整记录、单字编码和跳过原因见同名 JSON 文件。\n")
 	return AtomicWrite(filepath.Join(directory, "dictionary-merge-report.md"), []byte(md.String()))
+}
+
+func frequencyRows(user *UserSnapshot, roots map[rune]string, exists func(string) bool, order int) []dictionaryRow {
+	var keys []string
+	for word, n := range user.Counts {
+		if n > 0 && !exists(word) {
+			keys = append(keys, word)
+		}
+	}
+	sort.Strings(keys)
+	var rows []dictionaryRow
+	for _, word := range keys {
+		if code := PhraseCode(word, roots); code != "" && !user.Excluded(word, code) {
+			rows = append(rows, dictionaryRow{word, code, "", order, 0})
+			order++
+		}
+	}
+	return rows
+}
+
+func updateRoot(row dictionaryRow, roots map[rune]string, priorities map[rune]dictionaryRow) {
+	if utf8.RuneCountInString(row.text) == 1 && len(row.code) >= 2 && row.code[0] != 'z' {
+		c, _ := utf8.DecodeRuneInString(row.text)
+		old, ok := priorities[c]
+		if !ok || len(row.code) > len(old.code) || len(row.code) == len(old.code) && (row.weight > old.weight || row.weight == old.weight && row.order < old.order) {
+			roots[c], priorities[c] = row.code, row
+		}
+	}
 }

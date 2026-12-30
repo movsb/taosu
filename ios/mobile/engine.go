@@ -1,4 +1,4 @@
-// Package mobile adapts the shared input rules to an offline, in-process keyboard.
+// Package mobile adapts the shared input rules to an in-process keyboard.
 package mobile
 
 import (
@@ -28,6 +28,8 @@ type Response struct {
 const candidateLimit = 30
 
 type Engine struct{ engine *core.Engine }
+
+func (e *Engine) OnConfirm(f func(string)) { e.engine.OnConfirm(f) }
 
 func New(lookup core.Lookup) *Engine {
 	if lookup == nil {

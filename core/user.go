@@ -173,20 +173,23 @@ func appendRecord(path, record string) error {
 // UserStore serializes writes and shares usage across all sessions in the service.
 // OS file locks and read/merge/write also preserve updates from older native hosts.
 type UserStore struct {
-	Directory       string
-	mu              sync.Mutex
-	writeMu         sync.Mutex
-	counts, pending map[string]uint64
-	lastRecord      time.Time
-	changed         chan struct{}
+	Directory               string
+	mu                      sync.Mutex
+	writeMu                 sync.Mutex
+	counts, pending         map[string]uint64
+	lastRecord              time.Time
+	changed, dirty, syncNow chan struct{}
 }
 
 func NewUserStore(directory string) (*UserStore, error) {
+	if err := finishSync(directory); err != nil {
+		return nil, err
+	}
 	u, err := LoadUser(directory)
 	if err != nil {
 		return nil, err
 	}
-	return &UserStore{Directory: directory, counts: u.Counts, pending: make(map[string]uint64), changed: make(chan struct{}, 1)}, nil
+	return &UserStore{Directory: directory, counts: u.Counts, pending: make(map[string]uint64), dirty: make(chan struct{}, 1), syncNow: make(chan struct{}, 1), changed: make(chan struct{}, 1)}, nil
 }
 func saturatingAdd(a, b uint64) uint64 {
 	if b > math.MaxUint64-a {
@@ -198,11 +201,18 @@ func (s *UserStore) Record(word string) {
 	if !validWord(word) {
 		return
 	}
+	s.record(word, false)
+}
+func (s *UserStore) record(word string, initial bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if initial && s.counts[word] > 0 {
+		return
+	}
 	s.counts[word] = saturatingAdd(s.counts[word], 1)
 	s.pending[word] = saturatingAdd(s.pending[word], 1)
 	s.lastRecord = time.Now()
+	s.syncDirty()
 	select {
 	case s.changed <- struct{}{}:
 	default:
@@ -274,6 +284,9 @@ func (s *UserStore) Save() error {
 		return err
 	}
 	defer lock.Close()
+	if err := finishSync(s.Directory); err != nil {
+		return err
+	}
 	current, err := LoadUser(s.Directory)
 	if err != nil {
 		return err
@@ -281,18 +294,7 @@ func (s *UserStore) Save() error {
 	for word, delta := range pending {
 		current.Counts[word] = saturatingAdd(current.Counts[word], delta)
 	}
-	keys := make([]string, 0, len(current.Counts))
-	for word, count := range current.Counts {
-		if count > 0 && !current.Excluded(word, "") && validWord(word) {
-			keys = append(keys, word)
-		}
-	}
-	sort.Strings(keys)
-	var data strings.Builder
-	for _, word := range keys {
-		fmt.Fprintf(&data, "%s\t%d\n", word, current.Counts[word])
-	}
-	if err := AtomicWrite(filepath.Join(s.Directory, "frequencies.txt"), []byte(data.String())); err != nil {
+	if err := AtomicWrite(filepath.Join(s.Directory, "frequencies.txt"), frequencyData(current, s.syncEnabled())); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -323,6 +325,9 @@ func (s *UserStore) AddPhrase(word, reading string) error {
 		return err
 	}
 	defer lock.Close()
+	if err := finishSync(s.Directory); err != nil {
+		return err
+	}
 	current, err := LoadUser(s.Directory)
 	if err != nil {
 		return err
@@ -346,6 +351,9 @@ func (s *UserStore) Exclude(word, code string) error {
 		return err
 	}
 	defer lock.Close()
+	if err := finishSync(s.Directory); err != nil {
+		return err
+	}
 	current, err := LoadUser(s.Directory)
 	if err != nil {
 		return err
@@ -367,6 +375,9 @@ func (s *UserStore) cleanDictionaryFiles(internalWords, internalCodes map[string
 	defer s.writeMu.Unlock()
 	changed := false
 	for _, name := range []string{"manual", "excluded"} {
+		if name == "excluded" && s.syncEnabled() {
+			continue
+		}
 		err := func() error {
 			lock, err := filelock.Acquire(filepath.Join(s.Directory, "tmp", name+".lock"))
 			if err != nil {
@@ -433,4 +444,27 @@ func (s *UserStore) cleanDictionaryFiles(internalWords, internalCodes map[string
 		}
 	}
 	return changed, nil
+}
+
+func frequencyData(current *UserSnapshot, preserve bool) []byte {
+	keys := make([]string, 0, len(current.Counts))
+	for word, count := range current.Counts {
+		if count > 0 && (preserve || !current.Excluded(word, "")) && validWord(word) {
+			keys = append(keys, word)
+		}
+	}
+	sort.Strings(keys)
+	var data strings.Builder
+	for _, word := range keys {
+		fmt.Fprintf(&data, "%s\t%d\n", word, current.Counts[word])
+	}
+	return []byte(data.String())
+}
+func (s *UserStore) syncEnabled() bool {
+	for _, name := range []string{"sync.json", "sync-state.json"} {
+		if _, err := os.Stat(filepath.Join(s.Directory, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }

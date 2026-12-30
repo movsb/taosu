@@ -5,6 +5,10 @@ package main
 /*
 #include <stdint.h>
 #include <stdlib.h>
+typedef void (*TaosuSyncCallback)(const char *, int);
+static inline void syncResult(TaosuSyncCallback callback, const char *revision, int success) {
+	callback(revision, success);
+}
 */
 import "C"
 
@@ -23,18 +27,22 @@ var state struct {
 	sync.Mutex
 	once       sync.Once
 	dictionary *core.Dictionary
+	keyboard   *core.Keyboard
 	err        error
 	next       uint64
 	engines    map[uint64]*mobile.Engine
 }
 
 //export TaosuCreate
-func TaosuCreate() C.uint64_t {
+func TaosuCreate(directory *C.char) C.uint64_t {
 	state.Lock()
 	defer state.Unlock()
 	state.once.Do(func() {
 		debug.SetMemoryLimit(24 << 20)
 		state.dictionary, state.err = core.LoadBundledDictionary(dicts.Files)
+		if state.err == nil && C.GoString(directory) != "" {
+			state.keyboard, _ = core.NewKeyboard(state.dictionary, C.GoString(directory))
+		}
 		state.engines = make(map[uint64]*mobile.Engine)
 		debug.FreeOSMemory()
 	})
@@ -42,8 +50,44 @@ func TaosuCreate() C.uint64_t {
 		return 0
 	}
 	state.next++
-	state.engines[state.next] = mobile.New(state.dictionary.Lookup)
+	lookup := state.dictionary.Lookup
+	if state.keyboard != nil {
+		lookup = state.keyboard.Lookup
+	}
+	engine := mobile.New(lookup)
+	if state.keyboard != nil {
+		engine.OnConfirm(state.keyboard.Usage.Record)
+	}
+	state.engines[state.next] = engine
 	return C.uint64_t(state.next)
+}
+
+//export TaosuSync
+func TaosuSync(data *C.char, callback C.TaosuSyncCallback) *C.char {
+	k := state.keyboard
+	if k == nil {
+		if data == nil {
+			return nil
+		}
+		return C.CString("本地存储不可用")
+	}
+	if data == nil || callback == nil {
+		k.Worker.Stop()
+		return nil
+	}
+	err := k.StartSync(C.GoString(data), func(revision string, success bool) {
+		value := C.CString(revision)
+		defer C.free(unsafe.Pointer(value))
+		var ok C.int
+		if success {
+			ok = 1
+		}
+		C.syncResult(callback, value, ok)
+	})
+	if err != nil {
+		return C.CString(err.Error())
+	}
+	return nil
 }
 
 //export TaosuDestroy

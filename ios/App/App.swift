@@ -8,7 +8,7 @@ struct TaosuApp: App {
 				Form {
 					Section("启用桃酥") {
 						Text("打开系统设置 → 通用 → 键盘 → 键盘 → 添加新键盘，选择桃酥。输入时长按地球键切换。")
-						Text("本版本离线运行；输入和按键声音无需开启「允许完全访问」，开启后才会提供按键触感反馈（iOS 限制）。")
+						Text("本地词频学习无需联网。按键触感和可选的自建服务器同步需要「允许完全访问」。")
 							.accessibilityIdentifier("dismiss-for-probe")
 							.onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 					}
@@ -18,9 +18,12 @@ struct TaosuApp: App {
 							.autocorrectionDisabled()
 							.textInputAutocapitalization(.never)
 					}
-					Section("首版功能") {
+					Section {
+						NavigationLink("数据同步") { SyncSettingsView() }
+					}
+					Section("功能说明") {
 						Text("五笔 86、候选翻页及数字符号。空格选首词，回车直接提交当前编码，例如输入 hello 后按回车即可上屏 hello。")
-						Text("暂不支持手动造词、词频学习和扩展词库。个人签名到期后需通过 Xcode 重新部署。")
+						Text("暂不支持手动造词和扩展词库。个人签名到期后需通过 Xcode 重新部署。")
 					}
 					Section("关于") {
 						NavigationLink("第三方许可") {
@@ -45,4 +48,149 @@ struct TaosuApp: App {
 		return text
 	}
 	@State private var text = ""
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+	func urlSession(_ session: URLSession, task: URLSessionTask,
+		willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+		completionHandler: @escaping (URLRequest?) -> Void) {
+		completionHandler(nil)
+	}
+}
+
+private struct SyncSettingsView: View {
+	@State private var draft = SyncSettings()
+	@State private var saved: SyncSettings?
+	@State private var receipt: SyncReceipt?
+	@State private var notice = ""
+	@State private var testing = false
+	@State private var testResult = ""
+	@State private var showTestResult = false
+	@State private var confirmReset = false
+	@State private var loaded = false
+	@Environment(\.scenePhase) private var phase
+
+	var body: some View {
+		Form {
+			Section {
+				Toggle("启用同步", isOn: $draft.enabled)
+				TextField("服务器地址", text: $draft.server, prompt: Text("https://sync.example.com"))
+					.keyboardType(.URL)
+					.textInputAutocapitalization(.never)
+					.autocorrectionDisabled()
+					.accessibilityLabel("服务器地址")
+				SecureField("访问令牌", text: $draft.token)
+					.textInputAutocapitalization(.never)
+					.autocorrectionDisabled()
+			} header: {
+				Text("自建服务器")
+			} footer: {
+				Text("请填写服务器根地址和本设备的令牌。内网 IP 可用 HTTP，令牌和数据会明文传输，仅限可信网络。启用后，键盘会向此服务器同步选词、次数及排除规则。需在系统设置中允许桃酥键盘完全访问。")
+			}
+			Section {
+				Button(testing ? "正在测试…" : "测试连接") {
+					UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+					Task { await testConnection() }
+				}
+				.alert("测试连接", isPresented: $showTestResult) {
+					Button("好", role: .cancel) {}
+				} message: {
+					Text(testResult)
+				}
+				Button("保存配置") { save(reset: false) }
+					.disabled(!loaded)
+				if !notice.isEmpty { Text(notice).font(.footnote) }
+			}
+			Section {
+				LabeledContent("同步状态", value: saved?.enabled == true ? receipt?.message ?? "等待键盘启动" : "已关闭")
+				LabeledContent("上次成功", value: receipt?.success?.formatted() ?? "暂无记录")
+				Button("刷新状态") { refresh() }
+			} footer: {
+				Text("保存后重新打开桃酥键盘生效。测试连接仅检查服务器和令牌，不上传个人数据。")
+			}
+			Section {
+				Button("重置同步状态", role: .destructive) { confirmReset = true }
+					.disabled(!loaded || !draft.enabled || draft != saved)
+			}
+		}
+		.disabled(testing)
+		.navigationTitle("数据同步")
+		.onAppear { refresh() }
+		.onChange(of: phase) { state in if state == .active { refresh() } }
+		.alert("重置同步状态？", isPresented: $confirmReset) {
+			Button("取消", role: .cancel) {}
+			Button("重置并重新上传", role: .destructive) { save(reset: true) }
+		} message: {
+			Text("下次打开键盘会备份旧状态，并把本机全部词频和排除规则上传到 \(draft.server)。已有数据可能重复累计。仅在迁移到空租户时使用。")
+		}
+	}
+
+	private func refresh() {
+		do {
+			let current = try SyncKeychain.read(SyncKeychain.settings, as: SyncSettings.self)
+			if !loaded || draft == saved { draft = current ?? SyncSettings() }
+			saved = current
+			let result = try SyncKeychain.read(SyncKeychain.receipt, as: SyncReceipt.self)
+			receipt = result?.revision == current?.revision ? result : nil
+			loaded = true
+		} catch {
+			notice = error.localizedDescription
+			loaded = false
+		}
+	}
+
+	private func normalize() {
+		draft.server = draft.server.trimmingCharacters(in: .whitespacesAndNewlines)
+		draft.token = draft.token.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
+	private func save(reset: Bool) {
+		UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+		normalize()
+		guard !draft.enabled || draft.endpoint != nil else {
+			notice = draft.validationMessage
+			return
+		}
+		var next = draft
+		next.revision = UUID()
+		next.reset = reset ? UUID().uuidString.replacingOccurrences(of: "-", with: "") : nil
+		do {
+			try SyncKeychain.write(next, to: SyncKeychain.settings)
+			saved = next
+			draft = next
+			receipt = nil
+			notice = reset ? "已请求重置，请重新打开桃酥键盘" : "配置已保存，请重新打开桃酥键盘"
+		} catch { notice = error.localizedDescription }
+	}
+
+	@MainActor private func testConnection() async {
+		guard !testing else { return }
+		defer { showTestResult = true }
+		normalize()
+		guard let endpoint = draft.endpoint else {
+			testResult = draft.validationMessage
+			return
+		}
+		testing = true
+		defer { testing = false }
+		let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+		defer { session.invalidateAndCancel() }
+		var request = URLRequest(url: endpoint, timeoutInterval: 12)
+		request.httpMethod = "POST"
+		request.setValue("Bearer " + draft.token, forHTTPHeaderField: "Authorization")
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		do {
+			request.httpBody = try JSONSerialization.data(withJSONObject: ["batch_id": UUID().uuidString, "version": 0])
+			let (data, response) = try await session.data(for: request)
+			let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+			guard code == 200 else {
+				testResult = code == 401 ? "令牌无效或已撤销" : "连接失败（HTTP \(code)）"
+				return
+			}
+			let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+			testResult = result?["version"] is Int && result?["frequencies"] is [String: Any] ? "连接成功，令牌有效" : "服务器响应格式不匹配"
+		} catch let error as URLError {
+			testResult = "连接失败，" + error.localizedDescription
+		} catch { testResult = "服务器响应格式不匹配" }
+	}
 }

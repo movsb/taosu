@@ -550,7 +550,6 @@ func (s *Session) handleReading(event Event) Result {
 		s.Engine.Discard()
 		s.notice = "已添加"
 		if external {
-			s.runtime.Usage.Record(word)
 			return Result{Handled: true, Commit: word}
 		}
 		return Result{Handled: true}
@@ -624,6 +623,7 @@ func (s *Session) Reload() error {
 	if s.runtime == nil {
 		return fmt.Errorf("未配置用户词库")
 	}
+	s.runtime.Usage.RequestSync()
 	s.runtime.RequestReload()
 	s.notice = "正在重新加载词库"
 	return nil
