@@ -53,7 +53,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./ios/scripts/prepare-i
 
 输入状态和提交规则复用 `core.Engine`；`ios/mobile` 适配触摸选词、翻页、字面符号和候选页数据，并禁止桌面端 Shift 模式切换及分号临时拼音入口。基础词库每个扩展进程加载一次，会话独立，C 返回的 JSON 缓冲区由 Swift 释放。Go GC 使用 24 MiB 软内存目标；这不限制整个键盘的内存。Mac 联动测试（含反复创建/释放 200 个会话）测得最大 RSS 约 44 MiB、峰值 memory footprint 约 36 MiB；不含 UIKit，不能替代真机测量。
 
-暂不包含桌面端 Session 层的个人词频、手动造词、外部查询、计算器、日历、导入同步和滑行输入。App 与键盘不共享数据，待选状态仅保存在当前扩展会话。
+暂不包含桌面端 Session 层的个人词频、手动造词、外部查询、计算器、日历、导入同步和滑行输入。App 与键盘不共享数据，待选状态仅保存在当前扩展会话。与桌面端的完整功能对比见[平台差异](platforms.md)。
 
 ## 本机验证
 
