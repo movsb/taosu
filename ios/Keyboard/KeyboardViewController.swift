@@ -388,8 +388,15 @@ final class KeyboardViewController: UIInputViewController {
 			// On Face ID phones UIKit wraps an extension in 17pt above and
 			// below, in addition to the 58pt system footer. The native keyboard
 			// has a 44pt candidate strip and a 226pt key area on a 402pt phone:
-			// 44 + 226 - 2 * 17 = 236; with the host this totals 328pt.
-			let keyArea: CGFloat = width >= 390 ? 226 : 216
+			// 44 + 226 - 2 * 17 = 236; with the host this totals 328pt. Wider
+			// phones grow the key area; a 440pt phone uses a 246pt key area
+			// (273pt extension, 348pt with the host).
+			let keyArea: CGFloat
+			if width > 402 {
+				keyArea = 226 + (width - 402) * 20 / 38
+			} else {
+				keyArea = width >= 390 ? 226 : 216
+			}
 			return 44 + keyArea - 34
 		}
 		return landscape ? 194 : 261
@@ -492,7 +499,7 @@ final class KeyboardViewController: UIInputViewController {
 		if #available(iOS 26.0, *) { modern = true } else { modern = false }
 		let rowGap: CGFloat = landscape ? 7 : modern ? 11 : 10
 		let header: CGFloat = landscape ? 32 : modern ? 36 + topInset : 46
-		let bottomInset: CGFloat = modern && !landscape ? 0 : 7
+		let bottomInset: CGFloat = 7
 		let footer: CGFloat = showsGlobeKey ? (landscape ? 30 : 40) : 0
 		// Use the allocated content area for keys; the requested height above
 		// is independent of all temporary frames during keyboard switching.
@@ -619,7 +626,7 @@ final class KeyboardViewController: UIInputViewController {
 		if gesture.state == .began {
 			stopDeleting()
 			perform("key", key: .backspace)
-			deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { [weak self] _ in
+			deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
 				self?.feedback?.keyDown(.delete)
 				self?.perform("key", key: .backspace)
 			}
