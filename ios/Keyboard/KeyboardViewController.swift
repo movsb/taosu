@@ -1718,9 +1718,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 }
 
-// Paged emoji palette inside the keyboard. Selecting an emoji commits it and
-// keeps the palette open; the bottom-left key returns to the Wubi keyboard.
-private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+// Emoji palette inside the keyboard: each category is a vertical grid and
+// swiping horizontally switches between categories. Selecting an emoji
+// commits it and keeps the palette open; the bottom-left key returns to Wubi.
+private final class EmojiKeyboardView: UIView, UIScrollViewDelegate, UICollectionViewDataSource, UICollectionViewDelegate {
 	private struct Group {
 		let title: String
 		let icon: String
@@ -1734,6 +1735,7 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 			super.init(frame: frame)
 			contentView.layer.cornerRadius = 8
 			contentView.layer.cornerCurve = .continuous
+			contentView.backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
 			label.textAlignment = .center
 			label.font = .systemFont(ofSize: 30)
 			label.adjustsFontSizeToFitWidth = true
@@ -1750,70 +1752,67 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 
 		override var isHighlighted: Bool {
 			didSet {
-				contentView.backgroundColor = isHighlighted ? UIColor.label.withAlphaComponent(0.12) : .clear
+				contentView.backgroundColor = isHighlighted
+					? UIColor.label.withAlphaComponent(0.12)
+					: UIColor(white: 1, alpha: 1.0 / 255.0)
 			}
 		}
 
-		func configure(_ emoji: String, index: Int) {
+		func configure(_ emoji: String, group: Int, index: Int) {
 			label.text = emoji
 			isAccessibilityElement = true
 			accessibilityLabel = emoji
-			accessibilityIdentifier = "taosu-emoji-\(index)"
+			accessibilityIdentifier = "taosu-emoji-\(group)-\(index)"
 			accessibilityTraits = .button
 		}
 	}
 
-	private final class GridLayout: UICollectionViewLayout {
-		struct Page {
-			let start: Int
-			let count: Int
-		}
-		var pages: [Page] = [] { didSet { invalidateLayout() } }
+	private final class GroupGridLayout: UICollectionViewLayout {
 		var columns = 8
-		var rows = 4
+		var rowHeight: CGFloat = 44
+		var itemCount = 0
 
 		override var collectionViewContentSize: CGSize {
 			guard let collectionView else { return .zero }
-			let width = CGFloat(max(1, pages.count)) * collectionView.bounds.width
-			return CGSize(width: pages.isEmpty ? collectionView.bounds.width : width, height: collectionView.bounds.height)
+			let count = max(1, columns)
+			let rows = itemCount == 0 ? 0 : Int(ceil(Double(itemCount) / Double(count)))
+			return CGSize(width: collectionView.bounds.width, height: CGFloat(rows) * rowHeight)
 		}
 
-		private func attributes(pageIndex: Int, local: Int) -> UICollectionViewLayoutAttributes? {
-			guard let collectionView, pages.indices.contains(pageIndex) else { return nil }
+		private func attributes(for item: Int) -> UICollectionViewLayoutAttributes? {
+			guard let collectionView, item >= 0, item < itemCount else { return nil }
 			let width = collectionView.bounds.width
-			let height = collectionView.bounds.height
-			guard width > 0, height > 0 else { return nil }
-			let page = pages[pageIndex]
-			let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: page.start + local, section: 0))
-			let cellWidth = width / CGFloat(max(1, columns))
-			let cellHeight = height / CGFloat(max(1, rows))
-			let column = local % max(1, columns)
-			let row = local / max(1, columns)
-			attributes.frame = CGRect(x: CGFloat(pageIndex) * width + CGFloat(column) * cellWidth,
-				y: CGFloat(row) * cellHeight, width: cellWidth, height: cellHeight)
+			guard width > 0, rowHeight > 0 else { return nil }
+			let count = max(1, columns)
+			let cellWidth = width / CGFloat(count)
+			let column = item % count
+			let row = item / count
+			let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: item, section: 0))
+			attributes.frame = CGRect(x: CGFloat(column) * cellWidth, y: CGFloat(row) * rowHeight,
+				width: cellWidth, height: rowHeight)
 			return attributes
 		}
 
 		override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-			guard let collectionView, collectionView.bounds.width > 0, !pages.isEmpty else { return [] }
-			let width = collectionView.bounds.width
-			let first = max(0, Int(floor(rect.minX / width)))
-			let last = min(pages.count - 1, Int(floor(max(rect.minX, rect.maxX - 0.001) / width)))
-			guard first <= last else { return [] }
+			guard let collectionView, collectionView.bounds.width > 0, itemCount > 0, rowHeight > 0 else { return [] }
+			let count = max(1, columns)
+			let totalRows = Int(ceil(Double(itemCount) / Double(count)))
+			let firstRow = max(0, Int(floor(rect.minY / rowHeight)))
+			let lastRow = min(totalRows - 1, Int(floor(max(rect.minY, rect.maxY - 0.001) / rowHeight)))
+			guard firstRow <= lastRow else { return [] }
 			var result: [UICollectionViewLayoutAttributes] = []
-			for pageIndex in first...last {
-				for local in 0..<pages[pageIndex].count {
-					if let item = attributes(pageIndex: pageIndex, local: local) { result.append(item) }
+			for row in firstRow...lastRow {
+				let start = row * count
+				let end = min(itemCount, start + count)
+				for item in start..<end {
+					if let itemAttributes = attributes(for: item) { result.append(itemAttributes) }
 				}
 			}
 			return result
 		}
 
 		override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-			guard let pageIndex = pages.firstIndex(where: {
-				indexPath.item >= $0.start && indexPath.item < $0.start + $0.count
-			}) else { return nil }
-			return attributes(pageIndex: pageIndex, local: indexPath.item - pages[pageIndex].start)
+			attributes(for: indexPath.item)
 		}
 	}
 
@@ -1833,38 +1832,18 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 		return CTFontGetGlyphsForCharacters(emojiFont, &characters, &glyphs, characters.count)
 	}
 
-	private let gridLayout = GridLayout()
-	private lazy var collectionView: UICollectionView = {
-		let view = UICollectionView(frame: .zero, collectionViewLayout: gridLayout)
-		view.dataSource = self
-		view.delegate = self
-		view.register(GridCell.self, forCellWithReuseIdentifier: "emoji")
-		view.backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
-		view.showsHorizontalScrollIndicator = false
-		view.showsVerticalScrollIndicator = false
-		view.isPagingEnabled = true
-		view.contentInsetAdjustmentBehavior = .never
-		view.delaysContentTouches = false
-		view.accessibilityIdentifier = "taosu-emoji-grid"
-		if #available(iOS 26.0, *) {
-			view.topEdgeEffect.isHidden = true
-			view.bottomEdgeEffect.isHidden = true
-			view.leftEdgeEffect.isHidden = true
-			view.rightEdgeEffect.isHidden = true
-		}
-		return view
-	}()
+	private let groupsScrollView = UIScrollView()
+	private var horizontalStartGroup = 0
+	private var horizontalStartOffset: CGFloat = 0
+	private var grids: [UICollectionView] = []
+	private var gridLayouts: [GroupGridLayout] = []
 	private var returnKey: KeyboardKey!
 	private var deleteKey: KeyboardKey!
 	private var categoryKeys: [KeyboardKey] = []
 	private var groups: [Group] = []
-	private var allEmojis: [String] = []
-	private var pageGroups: [Int] = []
-	private var firstPageForGroup: [Int] = []
-	private var currentPage = 0
 	private var selectedGroup = 0
-	private var lastColumns = 0
-	private var lastRows = 0
+	private var layoutColumns = 0
+	private var layoutRowHeight: CGFloat = 0
 	private var loaded = false
 
 	override init(frame: CGRect) {
@@ -1873,7 +1852,22 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 		// 1/255 alpha keeps blank grid areas swipeable without being visible.
 		backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
 		accessibilityIdentifier = "taosu-emoji-panel"
-		addSubview(collectionView)
+		groupsScrollView.backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
+		groupsScrollView.showsHorizontalScrollIndicator = false
+		groupsScrollView.showsVerticalScrollIndicator = false
+		groupsScrollView.isPagingEnabled = true
+		groupsScrollView.decelerationRate = .fast
+		groupsScrollView.contentInsetAdjustmentBehavior = .never
+		groupsScrollView.delaysContentTouches = false
+		groupsScrollView.delegate = self
+		groupsScrollView.accessibilityIdentifier = "taosu-emoji-groups"
+		if #available(iOS 26.0, *) {
+			groupsScrollView.topEdgeEffect.isHidden = true
+			groupsScrollView.bottomEdgeEffect.isHidden = true
+			groupsScrollView.leftEdgeEffect.isHidden = true
+			groupsScrollView.rightEdgeEffect.isHidden = true
+		}
+		addSubview(groupsScrollView)
 		returnKey = KeyboardKey("五笔", style: .plain, size: 17) { [weak self] in self?.onReturn?() }
 		returnKey.onTouchDown = { [weak self] in self?.onFeedback?(.modifier) }
 		returnKey.accessibilityLabel = "返回五笔"
@@ -1917,8 +1911,32 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 			key.accessibilityIdentifier = "taosu-emoji-category-\(index)"
 			categoryKeys.append(key)
 			addSubview(key)
+
+			let layout = GroupGridLayout()
+			layout.itemCount = group.emojis.count
+			let grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
+			grid.tag = index
+			grid.dataSource = self
+			grid.delegate = self
+			grid.register(GridCell.self, forCellWithReuseIdentifier: "emoji")
+			grid.backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
+			grid.showsVerticalScrollIndicator = false
+			grid.showsHorizontalScrollIndicator = false
+			grid.contentInsetAdjustmentBehavior = .never
+			grid.delaysContentTouches = false
+			grid.accessibilityIdentifier = "taosu-emoji-grid-\(index)"
+			if #available(iOS 26.0, *) {
+				grid.topEdgeEffect.isHidden = true
+				grid.bottomEdgeEffect.isHidden = true
+				grid.leftEdgeEffect.isHidden = true
+				grid.rightEdgeEffect.isHidden = true
+			}
+			gridLayouts.append(layout)
+			grids.append(grid)
+			groupsScrollView.addSubview(grid)
 		}
 		updateCategorySelection()
+		updateGroupIndicator()
 		setNeedsLayout()
 	}
 
@@ -1928,13 +1946,34 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 		let barHeight = min(46, max(34, bounds.height * 0.2))
 		let gridHeight = max(1, bounds.height - barHeight)
 		let gridFrame = CGRect(x: 0, y: 0, width: bounds.width, height: gridHeight)
-		if collectionView.frame != gridFrame { collectionView.frame = gridFrame }
+		if groupsScrollView.frame != gridFrame { groupsScrollView.frame = gridFrame }
 		layoutBar(y: gridHeight, height: barHeight)
 		guard loaded, !groups.isEmpty else { return }
 		let columns = bounds.width > 600 ? 12 : 8
 		let rows = max(2, Int((gridHeight - 4) / 44))
-		if columns != lastColumns || rows != lastRows || allEmojis.isEmpty {
-			rebuildPages(columns: columns, rows: rows)
+		let rowHeight = gridHeight / CGFloat(rows)
+		let contentWidth = CGFloat(groups.count) * bounds.width
+		let contentSize = CGSize(width: contentWidth, height: gridHeight)
+		if groupsScrollView.contentSize != contentSize {
+			groupsScrollView.contentSize = contentSize
+		}
+		for (index, grid) in grids.enumerated() {
+			let frame = CGRect(x: CGFloat(index) * bounds.width, y: 0, width: bounds.width, height: gridHeight)
+			if grid.frame != frame { grid.frame = frame }
+		}
+		if columns != layoutColumns || abs(rowHeight - layoutRowHeight) > 0.1 {
+			layoutColumns = columns
+			layoutRowHeight = rowHeight
+			for layout in gridLayouts {
+				layout.columns = columns
+				layout.rowHeight = rowHeight
+				layout.invalidateLayout()
+			}
+		}
+		let targetX = CGFloat(selectedGroup) * bounds.width
+		if !groupsScrollView.isDragging && !groupsScrollView.isDecelerating && !groupsScrollView.isTracking
+			&& abs(groupsScrollView.contentOffset.x - targetX) > 0.5 {
+			groupsScrollView.setContentOffset(CGPoint(x: targetX, y: 0), animated: false)
 		}
 	}
 
@@ -1954,54 +1993,52 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 		}
 	}
 
-	private func rebuildPages(columns: Int, rows: Int) {
-		lastColumns = columns
-		lastRows = rows
-		let capacity = max(1, columns * rows)
-		var pages: [GridLayout.Page] = []
-		var emojis: [String] = []
-		var groupsOnPage: [Int] = []
-		var firstPages = Array(repeating: 0, count: groups.count)
-		var seen = Set<Int>()
-		for (groupIndex, group) in groups.enumerated() {
-			var cursor = 0
-			while cursor < group.emojis.count {
-				let end = min(cursor + capacity, group.emojis.count)
-				if seen.insert(groupIndex).inserted { firstPages[groupIndex] = pages.count }
-				pages.append(GridLayout.Page(start: emojis.count, count: end - cursor))
-				emojis.append(contentsOf: group.emojis[cursor..<end])
-				groupsOnPage.append(groupIndex)
-				cursor = end
-			}
-		}
-		allEmojis = emojis
-		pageGroups = groupsOnPage
-		firstPageForGroup = firstPages
-		gridLayout.columns = columns
-		gridLayout.rows = rows
-		gridLayout.pages = pages
-		collectionView.reloadData()
-		collectionView.collectionViewLayout.invalidateLayout()
-		if !firstPageForGroup.indices.contains(selectedGroup) { selectedGroup = 0 }
-		let page = firstPageForGroup.indices.contains(selectedGroup) ? firstPageForGroup[selectedGroup] : 0
-		currentPage = page
-		collectionView.setContentOffset(CGPoint(x: CGFloat(page) * collectionView.bounds.width, y: 0), animated: false)
-		updateCategorySelection()
-		updatePageIndicator()
-	}
-
 	private func jump(toGroup index: Int, animated: Bool = false) {
-		guard firstPageForGroup.indices.contains(index), collectionView.bounds.width > 0 else { return }
+		guard groups.indices.contains(index), groupsScrollView.bounds.width > 0 else { return }
 		selectedGroup = index
-		let page = firstPageForGroup[index]
-		currentPage = page
 		updateCategorySelection()
-		updatePageIndicator()
-		collectionView.setContentOffset(CGPoint(x: CGFloat(page) * collectionView.bounds.width, y: 0), animated: animated)
+		updateGroupIndicator()
+		groupsScrollView.setContentOffset(CGPoint(x: CGFloat(index) * groupsScrollView.bounds.width, y: 0), animated: animated)
 	}
 
-	private func updatePageIndicator() {
-		accessibilityValue = "第 \(currentPage + 1) 页"
+	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+		guard scrollView === groupsScrollView else { return }
+		horizontalStartGroup = selectedGroup
+		horizontalStartOffset = scrollView.contentOffset.x
+	}
+
+	func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+		guard scrollView === groupsScrollView, scrollView.bounds.width > 0, !groups.isEmpty else { return }
+		let width = scrollView.bounds.width
+		let delta = scrollView.contentOffset.x - horizontalStartOffset
+		let predicted = targetContentOffset.pointee.x - horizontalStartOffset
+		let direction: Int
+		if abs(delta) > 20 {
+			direction = delta > 0 ? 1 : -1
+		} else if abs(velocity.x) > 100 {
+			direction = predicted >= 0 && predicted != 0 ? (predicted > 0 ? 1 : -1) : (delta >= 0 ? 1 : -1)
+		} else {
+			direction = 0
+		}
+		let targetGroup = min(groups.count - 1, max(0, horizontalStartGroup + direction))
+		targetContentOffset.pointee = CGPoint(x: CGFloat(targetGroup) * width, y: 0)
+	}
+
+	func scrollViewDidScroll(_ scrollView: UIScrollView) {
+		guard scrollView === groupsScrollView, scrollView.bounds.width > 0, !groups.isEmpty else { return }
+		let group = min(groups.count - 1,
+			max(0, Int((scrollView.contentOffset.x + scrollView.bounds.width / 2) / scrollView.bounds.width)))
+		if group != selectedGroup {
+			selectedGroup = group
+			updateCategorySelection()
+			updateGroupIndicator()
+		}
+	}
+
+	private func updateGroupIndicator() {
+		if groups.indices.contains(selectedGroup) {
+			accessibilityValue = groups[selectedGroup].title
+		}
 	}
 
 	private func updateCategorySelection() {
@@ -2011,34 +2048,26 @@ private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICol
 	}
 
 	func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-		allEmojis.count
+		guard groups.indices.contains(collectionView.tag) else { return 0 }
+		return groups[collectionView.tag].emojis.count
 	}
 
 	func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
 		let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "emoji", for: indexPath) as! GridCell
-		cell.configure(allEmojis[indexPath.item], index: indexPath.item)
+		let group = collectionView.tag
+		let emoji = groups[group].emojis[indexPath.item]
+		cell.configure(emoji, group: group, index: indexPath.item)
 		return cell
 	}
 
 	func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-		guard allEmojis.indices.contains(indexPath.item) else { return }
+		let groupIndex = collectionView.tag
+		guard groups.indices.contains(groupIndex),
+			groups[groupIndex].emojis.indices.contains(indexPath.item) else { return }
 		onFeedback?(.input)
-		onSelect?(allEmojis[indexPath.item])
+		onSelect?(groups[groupIndex].emojis[indexPath.item])
 	}
 
-	func scrollViewDidScroll(_ scrollView: UIScrollView) {
-		guard scrollView === collectionView, scrollView.bounds.width > 0, !pageGroups.isEmpty else { return }
-		let page = min(pageGroups.count - 1, max(0, Int((scrollView.contentOffset.x + scrollView.bounds.width / 2) / scrollView.bounds.width)))
-		if page != currentPage {
-			currentPage = page
-			updatePageIndicator()
-		}
-		let group = pageGroups[page]
-		if group != selectedGroup {
-			selectedGroup = group
-			updateCategorySelection()
-		}
-	}
 }
 
 private struct KeyboardSyncRequest: Encodable {

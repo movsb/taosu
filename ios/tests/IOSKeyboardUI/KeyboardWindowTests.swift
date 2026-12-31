@@ -419,23 +419,41 @@ final class KeyboardWindowTests: XCTestCase {
 		emojiKey.tap()
 		let panel = app.otherElements["taosu-emoji-panel"]
 		XCTAssertTrue(panel.waitForExistence(timeout: 3), app.debugDescription)
-		let face = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "😀")).firstMatch
+		let face = app.descendants(matching: .any).matching(identifier: "taosu-emoji-0-0").firstMatch
 		XCTAssertTrue(face.waitForExistence(timeout: 3), app.debugDescription)
+		XCTAssertEqual(face.label, "😀")
 		let returnKey = app.buttons.matching(identifier: "taosu-emoji-return").firstMatch
 		let deleteKey = app.buttons.matching(identifier: "taosu-emoji-delete").firstMatch
 		XCTAssertTrue(returnKey.waitForExistence(timeout: 2), app.debugDescription)
 		XCTAssertEqual(returnKey.label, "返回五笔")
 		XCTAssertLessThan(returnKey.frame.minX, deleteKey.frame.minX, "返回键应是底栏最左侧的按键")
-		XCTAssertEqual(panel.value as? String, "第 1 页")
-		// Swipe from a blank gap between emoji glyphs: the entire grid must pan.
+		XCTAssertEqual(panel.value as? String, "笑脸")
+		// Swipe horizontally from a blank gap between emoji glyphs: switch group.
 		let blankStart = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.333))
 		let blankEnd = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.333))
 		blankStart.press(forDuration: 0.05, thenDragTo: blankEnd, withVelocity: .fast, thenHoldForDuration: 0)
-		expectation(for: NSPredicate(format: "value == %@", "第 2 页"), evaluatedWith: panel)
+		expectation(for: NSPredicate(format: "value == %@", "人物"), evaluatedWith: panel)
+		waitForExpectations(timeout: 3)
+		let peopleGrid = app.collectionViews["taosu-emoji-grid-1"]
+		expectation(for: NSPredicate(block: { _, _ in abs(peopleGrid.frame.minX) < 2 }), evaluatedWith: panel)
 		waitForExpectations(timeout: 3)
 		blankEnd.press(forDuration: 0.05, thenDragTo: blankStart, withVelocity: .fast, thenHoldForDuration: 0)
-		expectation(for: NSPredicate(format: "value == %@", "第 1 页"), evaluatedWith: panel)
+		expectation(for: NSPredicate(format: "value == %@", "笑脸"), evaluatedWith: panel)
 		waitForExpectations(timeout: 3)
+		let smileGrid = app.collectionViews["taosu-emoji-grid-0"]
+		expectation(for: NSPredicate(block: { _, _ in abs(smileGrid.frame.minX) < 2 }), evaluatedWith: panel)
+		waitForExpectations(timeout: 3)
+		// Swipe vertically inside the current group without changing group.
+		let faceY = face.frame.minY
+		let verticalStart = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+		let verticalEnd = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+		verticalStart.press(forDuration: 0.05, thenDragTo: verticalEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+		XCTAssertEqual(panel.value as? String, "笑脸")
+		XCTAssertTrue(!face.exists || face.frame.minY < faceY - 5, "组内表情应能上下滚动")
+		let restoreStart = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+		let restoreEnd = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+		restoreStart.press(forDuration: 0.05, thenDragTo: restoreEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+		XCTAssertTrue(face.waitForExistence(timeout: 2), app.debugDescription)
 		capture("表情符号键盘", app: app)
 		face.tap()
 		XCTAssertEqual(field.value as? String, "😀")

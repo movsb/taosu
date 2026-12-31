@@ -141,8 +141,13 @@ final class KeyboardHeightTests: XCTestCase {
 		let panel = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-emoji-panel" })
 		panel.layoutIfNeeded()
 		XCTAssertFalse(panel.isHidden)
-		let grid = try XCTUnwrap(panel.subviews.compactMap { $0 as? UICollectionView }.first)
-		XCTAssertGreaterThan(grid.numberOfItems(inSection: 0), 1000)
+		let groupsScroll = try XCTUnwrap(panel.subviews.compactMap { $0 as? UIScrollView }.first)
+		let grids = groupsScroll.subviews.compactMap { $0 as? UICollectionView }
+		XCTAssertGreaterThan(grids.count, 5)
+		let grid = try XCTUnwrap(grids.first)
+		XCTAssertGreaterThan(grid.numberOfItems(inSection: 0), 100)
+		XCTAssertGreaterThan(grid.collectionViewLayout.collectionViewContentSize.height, grid.bounds.height)
+		XCTAssertEqual(panel.accessibilityValue, "笑脸")
 		let buttons = panel.subviews.compactMap { $0 as? UIButton }
 		let returnKey = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "taosu-emoji-return" })
 		let deleteKey = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "taosu-emoji-delete" })
