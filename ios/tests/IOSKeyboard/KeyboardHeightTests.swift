@@ -352,6 +352,46 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.committed, "你好。   ")
 	}
 
+	func testSpaceLongPressDragsCursorWithoutInsertingSpace() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.document.committed = "你好世界"
+		controller.loadViewIfNeeded()
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let space = try XCTUnwrap(keys.first { $0.subviews.contains { ($0 as? UILabel)?.text == "五" } })
+		let gesture = try XCTUnwrap(space.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+		XCTAssertEqual(gesture.minimumPressDuration, 0.45)
+		XCTAssertTrue(controller.gestureRecognizerShouldBegin(gesture))
+
+		controller.beginCursorTracking(at: CGPoint(x: 200, y: 0))
+		XCTAssertEqual(space.accessibilityValue, "光标拖动")
+		XCTAssertEqual(controller.document.adjustments, [])
+		// Moving less than one character step does not move the caret yet.
+		controller.updateCursorTracking(to: CGPoint(x: 207, y: 0))
+		XCTAssertEqual(controller.document.adjustments, [])
+		controller.updateCursorTracking(to: CGPoint(x: 212, y: 0))
+		XCTAssertEqual(controller.document.adjustments, [1])
+		// Drag left past the starting point moves the caret backward.
+		controller.updateCursorTracking(to: CGPoint(x: 188, y: 0))
+		XCTAssertEqual(controller.document.adjustments, [1, -2])
+		// A large single move is split into multiple character offsets.
+		controller.updateCursorTracking(to: CGPoint(x: 236, y: 0))
+		XCTAssertEqual(controller.document.adjustments, [1, -2, 4])
+		controller.endCursorTracking()
+		XCTAssertNil(space.accessibilityValue)
+		XCTAssertEqual(controller.document.committed, "你好世界")
+		XCTAssertNil(controller.document.marked)
+
+		// A pending code uses long-press space for candidate selection, not cursor drag.
+		let compose = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "z" })
+		compose.sendActions(for: .touchUpInside)
+		XCTAssertFalse(controller.gestureRecognizerShouldBegin(gesture))
+	}
+
 	func testToneOptionsCoverVowelsAndUmlaut() {
 		XCTAssertEqual(KeyboardViewController.toneOptions["a"], ["ā", "á", "ǎ", "à"])
 		XCTAssertEqual(KeyboardViewController.toneOptions["e"], ["ē", "é", "ě", "è"])
@@ -574,9 +614,10 @@ private final class CompositionDocument: NSObject, UITextDocumentProxy {
 	var hasText: Bool { !committed.isEmpty || marked != nil }
 	var committed = ""
 	var marked: String?
+	var adjustments: [Int] = []
 	func insertText(_ text: String) { marked = nil; committed += text }
 	func deleteBackward() { if !committed.isEmpty { committed.removeLast() } }
-	func adjustTextPosition(byCharacterOffset offset: Int) {}
+	func adjustTextPosition(byCharacterOffset offset: Int) { adjustments.append(offset) }
 	func setMarkedText(_ markedText: String, selectedRange: NSRange) {
 		marked = markedText
 	}

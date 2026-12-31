@@ -404,6 +404,30 @@ final class KeyboardWindowTests: XCTestCase {
 		capture("长按逗号搜索 Unicode 字符", app: app)
 	}
 
+	func testSpaceLongPressDragsCursor() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		let keyboard = app.otherElements["taosu-keyboard"]
+		if !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		for letter in "abc" { app.buttons[String(letter)].tap() }
+		app.buttons["原码"].tap()
+		XCTAssertEqual(field.value as? String, "abc")
+		let space = app.buttons["taosu-space"]
+		XCTAssertTrue(space.waitForExistence(timeout: 2), app.debugDescription)
+		let start = space.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+		let end = start.withOffset(CGVector(dx: -80, dy: 0))
+		start.press(forDuration: 0.7, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+		XCTAssertEqual(field.value as? String, "abc", "长按拖动光标不应插入空格")
+		app.buttons["x"].tap()
+		app.buttons["原码"].tap()
+		XCTAssertEqual(field.value as? String, "xabc", "拖动到开头后应在新光标处插入")
+		capture("长按空格拖动光标", app: app)
+	}
+
 	func testVowelLongPressToneMarks() {
 		continueAfterFailure = false
 		let app = XCUIApplication()

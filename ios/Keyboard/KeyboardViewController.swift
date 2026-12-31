@@ -146,16 +146,19 @@ private final class KeyboardFeedback {
 				AudioServicesPlaySystemSound(sound.fallbackID)
 			}
 		}
-		if hapticsAvailable {
-			if let player = hapticPlayer {
-				do {
-					try player.start(atTime: CHHapticTimeImmediate)
-					return
-				} catch {}
-			}
-			fallbackHaptic.impactOccurred(intensity: CGFloat(Self.hapticIntensity))
-			fallbackHaptic.prepare()
+		haptic()
+	}
+
+	func haptic() {
+		guard hapticsAvailable else { return }
+		if let player = hapticPlayer {
+			do {
+				try player.start(atTime: CHHapticTimeImmediate)
+				return
+			} catch {}
 		}
+		fallbackHaptic.impactOccurred(intensity: CGFloat(Self.hapticIntensity))
+		fallbackHaptic.prepare()
 	}
 }
 
@@ -606,6 +609,12 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var symbols = false
 	private var extraSymbols = false
 	private var deleteTimer: Timer?
+	private var cursorTracking = false
+	private var cursorTrackingLastX: CGFloat = 0
+	private var cursorTrackingRemainder: CGFloat = 0
+	// Roughly one character per 12pt of horizontal finger movement, matching
+	// the system keyboard trackpad feel.
+	private static let cursorTrackingStep: CGFloat = 12
 	private var tonePopup: TonePopupView?
 	private weak var toneKey: KeyboardKey?
 	private var heightConstraint: NSLayoutConstraint?
@@ -803,6 +812,12 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		deleteButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(repeatDelete(_:))))
 
 		spaceButton = addKey("", size: 17) { [weak self] in self?.perform("key", key: .space) }
+		spaceButton.accessibilityIdentifier = "taosu-space"
+		let spaceDrag = UILongPressGestureRecognizer(target: self, action: #selector(handleSpaceCursorTracking(_:)))
+		spaceDrag.minimumPressDuration = 0.45
+		spaceDrag.allowableMovement = 20
+		spaceDrag.delegate = self
+		spaceButton.addGestureRecognizer(spaceDrag)
 		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in
 			guard let self else { return }
 			if self.engine.view.unicode {
@@ -910,11 +925,59 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
 		guard let key = gestureRecognizer.view as? KeyboardKey else { return true }
+		if key === spaceButton {
+			return !engine.view.composing && !engine.view.unicode && engine.view.code.isEmpty && !key.isHidden
+		}
 		if key === commaButton {
 			return !engine.view.composing && !engine.view.unicode && !key.isHidden
 		}
 		guard !key.toneOptions.isEmpty else { return true }
 		return shift == .off && !symbols && !engine.view.composing && !engine.view.unicode && !key.isHidden
+	}
+
+	@objc private func handleSpaceCursorTracking(_ gesture: UILongPressGestureRecognizer) {
+		let point = gesture.location(in: view)
+		switch gesture.state {
+		case .began:
+			beginCursorTracking(at: point)
+		case .changed:
+			updateCursorTracking(to: point)
+		case .ended, .cancelled, .failed:
+			endCursorTracking()
+		default:
+			break
+		}
+	}
+
+	// Long-pressing the space bar enters a trackpad-like cursor drag: horizontal
+	// finger movement moves the host caret, and releasing never inserts a space.
+	func beginCursorTracking(at point: CGPoint) {
+		guard !cursorTracking else { return }
+		cursorTracking = true
+		cursorTrackingLastX = point.x
+		cursorTrackingRemainder = 0
+		spaceButton.isLongPressed = true
+		spaceButton.accessibilityValue = "光标拖动"
+		feedback?.keyDown()
+	}
+
+	func updateCursorTracking(to point: CGPoint) {
+		guard cursorTracking else { return }
+		cursorTrackingRemainder += point.x - cursorTrackingLastX
+		cursorTrackingLastX = point.x
+		let offset = Int(cursorTrackingRemainder / Self.cursorTrackingStep)
+		guard offset != 0 else { return }
+		cursorTrackingRemainder -= CGFloat(offset) * Self.cursorTrackingStep
+		textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+		feedback?.haptic()
+	}
+
+	func endCursorTracking() {
+		guard cursorTracking else { return }
+		cursorTracking = false
+		cursorTrackingRemainder = 0
+		spaceButton.isLongPressed = false
+		spaceButton.accessibilityValue = nil
 	}
 
 	private func resetShift() {
@@ -1517,7 +1580,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	override func textWillChange(_ textInput: UITextInput?) {
 		super.textWillChange(textInput)
 		stopDeleting()
-		guard !updatingText else { return }
+		// Moving the caret during a drag also reports a text change; keep the
+		// drag alive and avoid discarding or re-rendering on every step.
+		guard !updatingText, !cursorTracking else { return }
 		hideTonePopup()
 		resetShift()
 		composition.finish(proxy: textDocumentProxy)
@@ -1526,7 +1591,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 	override func textDidChange(_ textInput: UITextInput?) {
 		super.textDidChange(textInput)
-		guard !updatingText else { return }
+		guard !updatingText, !cursorTracking else { return }
 		if isViewLoaded { render() }
 	}
 	override func viewWillDisappear(_ animated: Bool) {
@@ -1535,6 +1600,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		TaosuSync(nil, nil)
 		deleteButton?.isLongPressed = false
 		stopDeleting()
+		endCursorTracking()
 		hideTonePopup()
 		resetShift()
 		composition.finish(proxy: textDocumentProxy)
