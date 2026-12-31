@@ -262,6 +262,18 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertNotEqual(cap.backgroundColor, normal, "长按删除期间应保持按下效果")
 		controller.endRepeatingDelete()
 		XCTAssertEqual(cap.backgroundColor, normal, "松手后应恢复普通外观")
+
+		// Self-caused text changes must not stop the repeating timer.
+		controller.document.committed = "abcdefghij"
+		controller.document.onDelete = { [weak controller] in controller?.textWillChange(nil) }
+		controller.beginRepeatingDelete()
+		RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+		XCTAssertLessThanOrEqual(controller.document.committed.count, 7, "长按删除应持续触发")
+		controller.endRepeatingDelete()
+		let remaining = controller.document.committed
+		RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+		XCTAssertEqual(controller.document.committed, remaining, "松手后应停止重复删除")
+		controller.document.onDelete = nil
 	}
 
 	func testEdgeGesturesDoNotDelayKeyboardTouches() throws {
@@ -705,8 +717,12 @@ private final class CompositionDocument: NSObject, UITextDocumentProxy {
 	var committed = ""
 	var marked: String?
 	var adjustments: [Int] = []
+	var onDelete: (() -> Void)?
 	func insertText(_ text: String) { marked = nil; committed += text }
-	func deleteBackward() { if !committed.isEmpty { committed.removeLast() } }
+	func deleteBackward() {
+		if !committed.isEmpty { committed.removeLast() }
+		onDelete?()
+	}
 	func adjustTextPosition(byCharacterOffset offset: Int) { adjustments.append(offset) }
 	func setMarkedText(_ markedText: String, selectedRange: NSRange) {
 		marked = markedText

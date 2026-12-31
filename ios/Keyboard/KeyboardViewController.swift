@@ -1648,10 +1648,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	override func textWillChange(_ textInput: UITextInput?) {
 		super.textWillChange(textInput)
-		stopDeleting()
-		// Moving the caret during a drag also reports a text change; keep the
-		// drag alive and avoid discarding or re-rendering on every step.
+		// Our own repeating backspace reports text changes too; ignore them so
+		// the delete timer keeps running until the finger lifts. The same applies
+		// to caret updates during a cursor drag.
 		guard !updatingText, !cursorTracking else { return }
+		stopDeleting()
 		hideTonePopup()
 		resetShift()
 		composition.finish(proxy: textDocumentProxy)
