@@ -31,7 +31,7 @@ final class KeyboardHeightTests: XCTestCase {
 		}
 	}
 
-	func testPhraseRowAndCancel() throws {
+	func testPhraseRowAndBackspace() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()
 			override var textDocumentProxy: UITextDocumentProxy { document }
@@ -52,6 +52,10 @@ final class KeyboardHeightTests: XCTestCase {
 		try tap("z")
 		try tap("m")
 		XCTAssertEqual(height.constant, initial + 40)
+		let label = try XCTUnwrap(content.subviews.compactMap { $0 as? UILabel }.first { $0.text?.hasPrefix("造词：") == true })
+		XCTAssertEqual(label.text, "造词：")
+		XCTAssertEqual(label.textAlignment, .left)
+		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "取消" })
 		let saves = keys.filter { $0.currentTitle == "保存" && !$0.isHidden }
 		XCTAssertEqual(saves.count, 2)
 		XCTAssertTrue(saves.allSatisfy { !$0.isEnabled })
@@ -60,8 +64,13 @@ final class KeyboardHeightTests: XCTestCase {
 		let space = try XCTUnwrap(keys.first { $0.subviews.contains { ($0 as? UILabel)?.text == "五" } })
 		space.sendActions(for: .touchUpInside)
 		XCTAssertTrue(saves.allSatisfy { $0.isEnabled })
+		XCTAssertEqual(label.text, "造词：没有")
 		XCTAssertNil(controller.document.marked)
-		try tap("取消")
+		let delete = try XCTUnwrap(keys.first { $0.accessibilityLabel == "退格" })
+		for _ in 0..<3 {
+			delete.sendActions(for: .touchUpInside)
+			controller.viewWillLayoutSubviews()
+		}
 		XCTAssertEqual(controller.document.committed, "原文")
 		XCTAssertNil(controller.document.marked)
 		XCTAssertEqual(height.constant, initial)

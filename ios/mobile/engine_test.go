@@ -312,11 +312,26 @@ func TestWubiPhrase(t *testing.T) {
 	if r := typeText(e, "zm"); !r.Composing || r.Code != "" || r.Commit != "" {
 		t.Fatal(r)
 	}
-	for _, key := range []core.Key{core.Backspace, core.Space, core.Enter} {
+	for _, key := range []core.Key{core.Space, core.Enter} {
 		if r := e.Request("key", key, ""); !r.Handled || !r.Composing || r.Commit != "" {
 			t.Fatal(r)
 		}
 	}
+	if r := e.Request("key", core.Backspace, ""); !r.Handled || r.Composing || r.Error != "" {
+		t.Fatalf("空白造词退格退出：%+v", r)
+	}
+	typeText(e, "zm")
+	typeText(e, "wqiy")
+	if r := e.Request("key", core.Space, ""); r.Phrase != "你" || r.Code != "" {
+		t.Fatal(r)
+	}
+	if r := e.Request("key", core.Backspace, ""); r.Phrase != "" || !r.Composing {
+		t.Fatalf("造词逐字退格：%+v", r)
+	}
+	if r := e.Request("key", core.Backspace, ""); r.Composing || r.Error != "" {
+		t.Fatalf("空草稿退格退出：%+v", r)
+	}
+	typeText(e, "zm")
 	if r := typeText(e, "wqiy"); r.Total != 1 || r.Code != "wqiy" || r.Phrase != "" || r.Commit != "" {
 		t.Fatal(r)
 	}

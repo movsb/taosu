@@ -102,6 +102,11 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 		case action == "literal" || action == "key" && key == core.Text && (len(text) != 1 || text[0] < 'a' || text[0] > 'z'):
 			return e.response(core.Result{}, "造词仅支持汉字")
 		case action == "key" && key == core.Backspace && e.engine.Code() == "":
+			if e.phrase == "" {
+				e.engine.Discard()
+				e.composing = false
+				return e.response(core.Result{Handled: true}, "")
+			}
 			_, size := utf8.DecodeLastRuneInString(e.phrase)
 			e.phrase = e.phrase[:len(e.phrase)-size]
 			return e.response(core.Result{}, "")

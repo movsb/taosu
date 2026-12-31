@@ -535,7 +535,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private let contentView = UIView()
 	private let errorLabel = UILabel()
 	private let phraseLabel = UILabel()
-	private var cancelPhrase: KeyboardKey!
 	private var savePhrase: KeyboardKey!
 	private var phraseHeight: CGFloat { engine.view.composing || engine.view.unicode ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
@@ -648,15 +647,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		phraseLabel.adjustsFontSizeToFitWidth = true
 		phraseLabel.minimumScaleFactor = 0.35
 		contentView.addSubview(phraseLabel)
-		cancelPhrase = addKey("取消", style: .plain, size: 16) { [weak self] in
-			guard let self else { return }
-			if self.engine.view.unicode {
-				self.symbols = false
-				self.extraSymbols = false
-				self.resetShift()
-			}
-			self.perform("discard")
-		}
 		savePhrase = addKey("保存", style: .plain, size: 16) { [weak self] in self?.perform("save") }
 
 		for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
@@ -1079,12 +1069,13 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 		let candidateMargin: CGFloat = 3
 		let phraseTop = canCompensate ? topInset : candidateMargin
-		cancelPhrase.frame = CGRect(x: margin, y: phraseTop, width: 56, height: phraseHeight)
 		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
 		if engine.view.unicode {
 			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, width - margin * 2), height: phraseHeight)
+		} else if engine.view.composing {
+			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, savePhrase.frame.minX - margin * 2), height: phraseHeight)
 		} else {
-			phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
+			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, width - margin * 2), height: phraseHeight)
 		}
 		let candidateTop = phraseTop + phraseHeight
 		let candidateHeight = header - candidateMargin - candidateTop
@@ -1218,7 +1209,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let editingPhrase = current.composing
 		phraseLabel.isHidden = !(editingPhrase || unicodeMode)
 		phraseLabel.textAlignment = .left
-		cancelPhrase.isHidden = !editingPhrase
 		savePhrase.isHidden = !editingPhrase
 		savePhrase.isEnabled = current.canSave
 		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : (!editingPhrase || current.canSave)
@@ -1242,9 +1232,12 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				}
 			}
 		} else {
-			let draft = current.phrase.isEmpty && !active ? "请输入词语" : current.phrase
-			phraseLabel.lineBreakMode = .byTruncatingHead
-			phraseLabel.text = "造词：" + draft + (active ? "  " + current.code : "")
+			phraseLabel.lineBreakMode = .byTruncatingTail
+			var phraseText = "造词：" + current.phrase
+			if active {
+				phraseText += current.phrase.isEmpty ? current.code : "  " + current.code
+			}
+			phraseLabel.text = phraseText
 			if message.isEmpty {
 				if current.saved {
 					message = "已添加"

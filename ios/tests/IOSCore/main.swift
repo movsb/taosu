@@ -96,7 +96,7 @@ let faceResults = MobileEngine.unicodeResults(query: "face")
 precondition(faceResults.count > 1 && faceResults.contains { $0.name.lowercased().contains("face") })
 print("PASS: Unicode 搜索查询、码位输入、结果提交及退出")
 
-print("PASS: zm 造词、隐藏预编辑、保存失败保留草稿及取消")
+print("PASS: zm 造词、隐藏预编辑、保存失败保留草稿及退格退出")
 
 func testSyncStore() throws {
 	let store = SyncStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
