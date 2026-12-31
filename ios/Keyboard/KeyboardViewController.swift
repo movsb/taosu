@@ -816,6 +816,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		spaceDrag.allowableMovement = 20
 		spaceDrag.delegate = self
 		spaceButton.addGestureRecognizer(spaceDrag)
+		// A drag before the long-press deadline must cancel the button tap too.
+		// Once cursor tracking begins, its long press owns the touch instead.
+		let cancelSpaceTap = UIPanGestureRecognizer(target: self, action: #selector(cancelSpaceTapAfterDrag(_:)))
+		cancelSpaceTap.cancelsTouchesInView = true
+		spaceButton.addGestureRecognizer(cancelSpaceTap)
 		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in
 			guard let self else { return }
 			if self.engine.view.unicode {
@@ -972,6 +977,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 		guard !key.toneOptions.isEmpty else { return true }
 		return shift == .off && !symbols && !engine.view.composing && !engine.view.unicode && !engine.view.pinyin && !key.isHidden
+	}
+
+	@objc private func cancelSpaceTapAfterDrag(_ gesture: UIPanGestureRecognizer) {
+		if gesture.state == .began { lastSpaceTap = 0 }
 	}
 
 	@objc private func handleSpaceCursorTracking(_ gesture: UILongPressGestureRecognizer) {

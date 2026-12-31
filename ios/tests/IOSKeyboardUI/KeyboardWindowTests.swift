@@ -468,6 +468,29 @@ final class KeyboardWindowTests: XCTestCase {
 		capture("表情键盘返回五笔", app: app)
 	}
 
+	func testSpaceDragBeforeLongPressDoesNotInsertSpace() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		for letter in "abc" { app.buttons[String(letter)].tap() }
+		app.buttons["原码"].tap()
+		XCTAssertEqual(field.value as? String, "abc")
+		let space = app.buttons["taosu-space"]
+		let start = space.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+		let end = start.withOffset(CGVector(dx: -60, dy: 0))
+		// Move before the 0.45s long-press deadline, then hold and release inside.
+		start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.6)
+		XCTAssertEqual(field.value as? String, "abc", "长按前先拖动，松手也不应插入空格")
+		start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+		XCTAssertEqual(field.value as? String, "abc", "快速滑动空格键不应插入空格")
+		space.tap()
+		XCTAssertEqual(field.value as? String, "abc ", "滑动取消后，下一次正常点按应输入空格")
+	}
+
 	func testSpaceLongPressDragsCursor() {
 		continueAfterFailure = false
 		let app = XCUIApplication()
