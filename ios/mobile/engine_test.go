@@ -131,6 +131,24 @@ func TestWubiOnlyAndRawReturn(t *testing.T) {
 	}
 }
 
+func TestToneLiteralInput(t *testing.T) {
+	e := New(func(_ core.Mode, code string) []core.Candidate {
+		if code == "imde" {
+			return []core.Candidate{{Text: "没有"}}
+		}
+		return nil
+	})
+	typeText(e, "imde")
+	if r := e.Request("literal", 0, "ā"); r.Commit != "没有ā" || r.Code != "" {
+		t.Fatalf("待选时输入声调应先提交候选：%+v", r)
+	}
+	for _, tone := range []string{"ā", "á", "ǎ", "à", "ē", "é", "ě", "è", "ī", "í", "ǐ", "ì", "ō", "ó", "ǒ", "ò", "ū", "ú", "ǔ", "ù", "ǖ", "ǘ", "ǚ", "ǜ", "ü"} {
+		if r := e.Request("literal", 0, tone); r.Commit != tone || r.Error != "" || r.Code != "" {
+			t.Fatalf("声调字符 %s：%+v", tone, r)
+		}
+	}
+}
+
 func TestContinuousCandidatesLimitedTo30(t *testing.T) {
 	values := make([]core.Candidate, 400)
 	for i := range values {

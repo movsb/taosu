@@ -63,6 +63,8 @@ private final class KeyboardKey: UIButton {
 	let style: Style
 	var sound: KeyboardFeedback.Sound = .input
 	var onTouchDown: (() -> Void)?
+	var toneOptions: [String] = []
+	var isTonePressed = false { didSet { refreshAppearance() } }
 
 	init(_ title: String, style: Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) {
 		self.style = style
@@ -110,10 +112,157 @@ private final class KeyboardKey: UIButton {
 		} else {
 			// System key caps are a translucent tint over the keyboard material,
 			// not opaque fills, so the host backdrop remains visible through them.
-			backgroundColor = isHighlighted
+			backgroundColor = isHighlighted || isTonePressed
 				? (dark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.2))
 				: (dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 1, alpha: 0.8))
 		}
+	}
+}
+
+// Long-press callout for pinyin tone vowels, styled after the system keyboard.
+final class TonePopupView: UIView {
+	// Matches the system keyboard's 124px (@3x) cell pitch and gray selection
+	// box, using one unified compact bar height for every row (6pt vertical
+	// padding, 34.5pt cell) so it stays inside the extension's bounds without
+	// clipping or covering key caps even on the top key row.
+	static let cellWidth: CGFloat = 124.0 / 3.0
+	static let cellHeight: CGFloat = 103.5 / 3.0
+	static let padding: CGFloat = 10
+	static let bodyHeight: CGFloat = cellHeight + 6 * 2
+	static let keyGap: CGFloat = 2.5
+	let options: [String]
+	let verticalPadding: CGFloat
+	let optionHeight: CGFloat
+	let bodyHeight: CGFloat
+	let boxCornerRadius: CGFloat
+	let bodyCornerRadius: CGFloat
+	var selectedIndex = -1 {
+		didSet {
+			guard oldValue != selectedIndex else { return }
+			refreshOptions()
+		}
+	}
+	private var labels: [UILabel] = []
+
+	static func width(count: Int) -> CGFloat {
+		CGFloat(count) * cellWidth + padding * 2
+	}
+
+	static func metrics(maxHeight: CGFloat) -> (padding: CGFloat, cellHeight: CGFloat, bodyHeight: CGFloat) {
+		guard maxHeight < bodyHeight else { return (6, cellHeight, bodyHeight) }
+		let height = max(1, maxHeight)
+		let vpad = max(2, min(6, (height - 28) / 2))
+		let cell = max(1, height - vpad * 2)
+		return (vpad, cell, vpad * 2 + cell)
+	}
+
+	// Like the system keyboard: a/e/v highlight the first tone, while u/i/o
+	// highlight the fourth tone so releasing in place types it immediately.
+	static func defaultSelectedIndex(for letter: String, count: Int) -> Int {
+		guard count > 0 else { return -1 }
+		return letter == "u" || letter == "i" || letter == "o" ? count - 1 : 0
+	}
+
+	init(options: [String], maxHeight: CGFloat = TonePopupView.bodyHeight) {
+		let size = Self.metrics(maxHeight: maxHeight)
+		self.options = options
+		self.verticalPadding = size.padding
+		self.optionHeight = size.cellHeight
+		self.bodyHeight = size.bodyHeight
+		self.boxCornerRadius = min(8, size.cellHeight * 0.28)
+		self.bodyCornerRadius = min(18, size.bodyHeight * 0.28)
+		super.init(frame: .zero)
+		backgroundColor = .clear
+		isOpaque = false
+		isUserInteractionEnabled = false
+		accessibilityIdentifier = "taosu-tone-popup"
+		layer.shadowColor = UIColor.black.cgColor
+		// Small downward-biased shadow: its top spread (radius - offset = 2pt)
+		// stays inside the 4pt top margin of the top-row bar and never reaches
+		// the host seam at the extension's top edge.
+		layer.shadowOpacity = 0.22
+		layer.shadowRadius = 4
+		layer.shadowOffset = CGSize(width: 0, height: 2)
+		let fontSize = max(14, min(24, size.cellHeight * 0.72))
+		for (index, option) in options.enumerated() {
+			let label = UILabel()
+			label.text = option
+			label.textAlignment = .center
+			label.font = .systemFont(ofSize: fontSize)
+			label.adjustsFontSizeToFitWidth = true
+			label.minimumScaleFactor = 0.75
+			label.isAccessibilityElement = true
+			label.accessibilityLabel = option
+			label.accessibilityIdentifier = "taosu-tone-option-\(index)"
+			addSubview(label)
+			labels.append(label)
+		}
+		refreshOptions()
+	}
+
+	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		for (index, label) in labels.enumerated() {
+			label.frame = CGRect(x: Self.padding + CGFloat(index) * Self.cellWidth, y: verticalPadding,
+				width: Self.cellWidth, height: optionHeight)
+		}
+		updateShadow()
+	}
+
+	override func draw(_ rect: CGRect) {
+		let body = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: bounds.width, height: bodyHeight), cornerRadius: bodyCornerRadius)
+		let color = UIColor { traits in
+			traits.userInterfaceStyle == .dark ? UIColor(white: 0.29, alpha: 1) : UIColor(white: 1, alpha: 1)
+		}.resolvedColor(with: traitCollection)
+		// No hairline stroke: the soft shadow defines the edge. A stroke shows up
+		// as a hard line along the top edge where the shadow is clipped by the
+		// extension view boundary.
+		color.setFill()
+		body.fill()
+		// Draw the selected cell with Core Graphics instead of a rounded
+		// UILabel.backgroundColor: at non-integer pixel heights (34.5pt) the
+		// label's composited corner mask produces a dark 1px line along its top.
+		guard options.indices.contains(selectedIndex) else { return }
+		let box = CGRect(x: Self.padding + CGFloat(selectedIndex) * Self.cellWidth, y: verticalPadding,
+			width: Self.cellWidth, height: optionHeight)
+		let boxColor = UIColor { traits in
+			traits.userInterfaceStyle == .dark
+				? UIColor(white: 1, alpha: 0.24)
+				: UIColor(red: 228 / 255, green: 228 / 255, blue: 230 / 255, alpha: 1)
+		}.resolvedColor(with: traitCollection)
+		boxColor.setFill()
+		UIBezierPath(roundedRect: box, cornerRadius: boxCornerRadius).fill()
+	}
+
+	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+		super.traitCollectionDidChange(previousTraitCollection)
+		setNeedsDisplay()
+		refreshOptions()
+	}
+
+	// Map the finger's horizontal position to an option. Vertical position is
+	// ignored so sliding left/right on the original key row selects options
+	// without lifting the finger into (and hiding) the popup.
+	func optionIndex(at point: CGPoint) -> Int {
+		guard !options.isEmpty else { return -1 }
+		let x = point.x - Self.padding
+		return min(options.count - 1, max(0, Int(floor(x / Self.cellWidth))))
+	}
+
+	private func updateShadow() {
+		let body = CGRect(x: 0, y: 0, width: bounds.width, height: bodyHeight)
+		layer.shadowPath = UIBezierPath(roundedRect: body, cornerRadius: bodyCornerRadius).cgPath
+	}
+
+	private func refreshOptions() {
+		for (index, label) in labels.enumerated() {
+			let selected = index == selectedIndex
+			label.accessibilityTraits = selected ? [.staticText, .selected] : [.staticText]
+			label.textColor = .label
+		}
+		setNeedsDisplay()
 	}
 }
 
@@ -252,7 +401,15 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 	}
 }
 
-class KeyboardViewController: UIInputViewController {
+class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate {
+	static let toneOptions: [Character: [String]] = [
+		"a": ["ā", "á", "ǎ", "à"],
+		"e": ["ē", "é", "ě", "è"],
+		"i": ["ī", "í", "ǐ", "ì"],
+		"o": ["ō", "ó", "ǒ", "ò"],
+		"u": ["ū", "ú", "ǔ", "ù"],
+		"v": ["ü", "ǖ", "ǘ", "ǚ", "ǜ"]
+	]
 	private let engine = MobileEngine()
 	private let composition = KeyboardComposition()
 	private var feedback: KeyboardFeedback?
@@ -281,6 +438,8 @@ class KeyboardViewController: UIInputViewController {
 	private var symbols = false
 	private var extraSymbols = false
 	private var deleteTimer: Timer?
+	private var tonePopup: TonePopupView?
+	private weak var toneKey: KeyboardKey?
 	private var heightConstraint: NSLayoutConstraint?
 	private static var lastDocumentIdentifier: UUID?
 	private var compensated = false
@@ -360,10 +519,19 @@ class KeyboardViewController: UIInputViewController {
 		for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
 			letterRows.append(letters.map { character in
 				let value = String(character)
-				return addKey(value) { [weak self] in
+				let key = addKey(value) { [weak self] in
 					guard let self else { return }
 					self.perform("key", key: .text, text: value)
 				}
+				if let options = Self.toneOptions[character] {
+					key.toneOptions = options
+					let gesture = UILongPressGestureRecognizer(target: self, action: #selector(handleTonePress(_:)))
+					gesture.minimumPressDuration = 0.45
+					gesture.allowableMovement = 24
+					gesture.delegate = self
+					key.addGestureRecognizer(gesture)
+				}
+				return key
 			})
 		}
 		for letters in ["1234567890", "-/:;()¥&@\"", "。，？！、"] {
@@ -420,6 +588,85 @@ class KeyboardViewController: UIInputViewController {
 		spaceHint.textColor = .tertiaryLabel
 		spaceButton.addSubview(spaceHint)
 		render()
+	}
+
+	static func tonePopupFrame(keyMidX: CGFloat, keyMinY: CGFloat, defaultIndex: Int, count: Int, containerWidth: CGFloat) -> CGRect {
+		let width = TonePopupView.width(count: count)
+		let height = TonePopupView.metrics(maxHeight: max(1, keyMinY - TonePopupView.keyGap)).bodyHeight
+		// Center the default highlighted cell on the pressed key, like iOS: a/e/v
+		// extend to the right of the key and u/i/o extend to the left.
+		let idealX = keyMidX - TonePopupView.padding - (CGFloat(defaultIndex) + 0.5) * TonePopupView.cellWidth
+		let margin: CGFloat = 4
+		let x: CGFloat
+		if width + margin * 2 <= containerWidth {
+			x = min(max(margin, idealX), containerWidth - margin - width)
+		} else {
+			x = 0
+		}
+		// Keep the whole bar inside view.bounds so the host's remote layer never
+		// clips its top corners or padding. Rows 1-2 sit just above the key; on
+		// the top key row the bar starts at y = 0 and shrinks vertically to fit
+		// in the space above the key caps.
+		let y = max(0, keyMinY - height - TonePopupView.keyGap)
+		return CGRect(x: x, y: y, width: width, height: height)
+	}
+
+	private func showTonePopup(for key: KeyboardKey) {
+		hideTonePopup()
+		let options = key.toneOptions
+		guard !options.isEmpty, contentView.bounds.width > 0 else { return }
+		let defaultIndex = TonePopupView.defaultSelectedIndex(for: key.currentTitle ?? "", count: options.count)
+		let popup = TonePopupView(options: options, maxHeight: max(1, key.frame.minY - TonePopupView.keyGap))
+		popup.frame = Self.tonePopupFrame(keyMidX: key.frame.midX, keyMinY: key.frame.minY,
+			defaultIndex: defaultIndex, count: options.count, containerWidth: contentView.bounds.width)
+		popup.selectedIndex = defaultIndex
+		contentView.addSubview(popup)
+		tonePopup = popup
+		toneKey = key
+		key.isTonePressed = true
+	}
+
+	private func hideTonePopup() {
+		toneKey?.isTonePressed = false
+		toneKey = nil
+		tonePopup?.removeFromSuperview()
+		tonePopup = nil
+	}
+
+	private func updateToneSelection(_ gesture: UILongPressGestureRecognizer) {
+		guard let popup = tonePopup else { return }
+		let index = popup.optionIndex(at: gesture.location(in: popup))
+		guard index >= 0, index != popup.selectedIndex else { return }
+		popup.selectedIndex = index
+		feedback?.keyDown()
+	}
+
+	@objc private func handleTonePress(_ gesture: UILongPressGestureRecognizer) {
+		guard let key = gesture.view as? KeyboardKey else { return }
+		switch gesture.state {
+		case .began:
+			showTonePopup(for: key)
+			feedback?.keyDown()
+		case .changed:
+			guard toneKey === key else { return }
+			updateToneSelection(gesture)
+		case .ended:
+			guard let popup = tonePopup, toneKey === key else { return }
+			updateToneSelection(gesture)
+			let index = popup.selectedIndex
+			let options = key.toneOptions
+			hideTonePopup()
+			guard options.indices.contains(index) else { return }
+			perform("literal", text: options[index])
+		default:
+			guard toneKey === key else { return }
+			hideTonePopup()
+		}
+	}
+
+	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+		guard let key = gestureRecognizer.view as? KeyboardKey, !key.toneOptions.isEmpty else { return true }
+		return !symbols && !engine.view.composing && !key.isHidden
 	}
 
 	private func addKey(_ title: String, style: KeyboardKey.Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) -> KeyboardKey {
@@ -748,6 +995,7 @@ class KeyboardViewController: UIInputViewController {
 		super.textWillChange(textInput)
 		stopDeleting()
 		guard !updatingText else { return }
+		hideTonePopup()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		if isViewLoaded { render() }
@@ -762,6 +1010,7 @@ class KeyboardViewController: UIInputViewController {
 		appeared = false
 		TaosuSync(nil, nil)
 		stopDeleting()
+		hideTonePopup()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		render()

@@ -68,6 +68,111 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
 	}
 
+	func testToneOptionsCoverVowelsAndUmlaut() {
+		XCTAssertEqual(KeyboardViewController.toneOptions["a"], ["ā", "á", "ǎ", "à"])
+		XCTAssertEqual(KeyboardViewController.toneOptions["e"], ["ē", "é", "ě", "è"])
+		XCTAssertEqual(KeyboardViewController.toneOptions["i"], ["ī", "í", "ǐ", "ì"])
+		XCTAssertEqual(KeyboardViewController.toneOptions["o"], ["ō", "ó", "ǒ", "ò"])
+		XCTAssertEqual(KeyboardViewController.toneOptions["u"], ["ū", "ú", "ǔ", "ù"])
+		XCTAssertEqual(KeyboardViewController.toneOptions["v"], ["ü", "ǖ", "ǘ", "ǚ", "ǜ"])
+		XCTAssertNil(KeyboardViewController.toneOptions["b"])
+	}
+
+	func testTonePopupDefaultsAndHorizontalSelection() throws {
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "a", count: 4), 0)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "e", count: 4), 0)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "v", count: 5), 0)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "u", count: 4), 3)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "i", count: 4), 3)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "o", count: 4), 3)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "s", count: 4), 0)
+		XCTAssertEqual(TonePopupView.defaultSelectedIndex(for: "a", count: 0), -1)
+
+		// Larger padding and rounded selection cells matching system proportions.
+		XCTAssertEqual(TonePopupView.padding, 10)
+		XCTAssertGreaterThan(TonePopupView.cellWidth, 40)
+		XCTAssertEqual(TonePopupView.width(count: 4), 4 * TonePopupView.cellWidth + 2 * TonePopupView.padding)
+
+		for (letter, options) in KeyboardViewController.toneOptions {
+			let popup = TonePopupView(options: options)
+			popup.frame = CGRect(x: 40, y: -10, width: TonePopupView.width(count: options.count), height: TonePopupView.bodyHeight)
+			popup.selectedIndex = TonePopupView.defaultSelectedIndex(for: String(letter), count: options.count)
+			popup.layoutIfNeeded()
+
+			// Finger stays on the original key row well below the popup: y is ignored.
+			let keyRowLocalY = popup.bounds.height + 40
+			for index in options.indices {
+				let centerX = TonePopupView.padding + (CGFloat(index) + 0.5) * TonePopupView.cellWidth
+				XCTAssertEqual(popup.optionIndex(at: CGPoint(x: centerX, y: keyRowLocalY)), index)
+				XCTAssertEqual(popup.optionIndex(at: CGPoint(x: centerX - TonePopupView.cellWidth * 0.49, y: keyRowLocalY)), index)
+				XCTAssertEqual(popup.optionIndex(at: CGPoint(x: centerX + TonePopupView.cellWidth * 0.49, y: keyRowLocalY)), index)
+				XCTAssertEqual(popup.optionIndex(at: CGPoint(x: centerX - TonePopupView.cellWidth * 0.51, y: -200)), max(0, index - 1))
+				XCTAssertEqual(popup.optionIndex(at: CGPoint(x: centerX + TonePopupView.cellWidth * 0.51, y: 500)), min(options.count - 1, index + 1))
+			}
+			// Sliding past the ends clamps instead of losing the highlight.
+			XCTAssertEqual(popup.optionIndex(at: CGPoint(x: -500, y: keyRowLocalY)), 0)
+			XCTAssertEqual(popup.optionIndex(at: CGPoint(x: 5000, y: keyRowLocalY)), options.count - 1)
+			// Default highlight is preselected before any movement.
+			let defaultIndex = TonePopupView.defaultSelectedIndex(for: String(letter), count: options.count)
+			let defaultCenterX = TonePopupView.padding + (CGFloat(defaultIndex) + 0.5) * TonePopupView.cellWidth
+			XCTAssertEqual(popup.optionIndex(at: CGPoint(x: defaultCenterX, y: keyRowLocalY)), popup.selectedIndex)
+
+			// The default highlighted cell center lines up with the key center and
+			// the bar sits entirely above the pressed key.
+			let frame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 300,
+				defaultIndex: defaultIndex, count: options.count, containerWidth: 440)
+			let selectedCenterX = frame.minX + TonePopupView.padding + (CGFloat(defaultIndex) + 0.5) * TonePopupView.cellWidth
+			XCTAssertEqual(selectedCenterX, 220, accuracy: 0.01)
+			XCTAssertLessThanOrEqual(frame.maxY, 300)
+			if options.count == 4 {
+				if letter == "a" || letter == "e" {
+					XCTAssertGreaterThan(frame.maxX - 220, 220 - frame.minX)
+				} else {
+					XCTAssertGreaterThan(220 - frame.minX, frame.maxX - 220)
+				}
+			}
+			// Selected cell's label carries the selected accessibility trait.
+			let label = try XCTUnwrap(popup.subviews.compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier == "taosu-tone-option-\(defaultIndex)" })
+			XCTAssertTrue(label.accessibilityTraits.contains(.selected))
+		}
+		// Top-row keys have only 53pt above them inside view.bounds: the bar keeps
+		// a 4pt top margin so its corners and shadow never touch the clip edge or
+		// the host seam at the extension's top.
+		let topRowFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 53,
+			defaultIndex: 0, count: 4, containerWidth: 440)
+		XCTAssertEqual(topRowFrame.minY, 4, accuracy: 0.01)
+		XCTAssertEqual(topRowFrame.maxY, 50.5, accuracy: 0.01)
+		XCTAssertLessThan(topRowFrame.maxY, 53)
+		XCTAssertEqual(topRowFrame.width, TonePopupView.width(count: 4))
+		XCTAssertEqual(TonePopupView.bodyHeight, 46.5, accuracy: 0.01)
+		let topPopup = TonePopupView(options: ["ā", "á", "ǎ", "à"], maxHeight: 50.5)
+		XCTAssertEqual(topPopup.bodyHeight, 46.5, accuracy: 0.01)
+		XCTAssertEqual(topPopup.verticalPadding, 6, accuracy: 0.01)
+		XCTAssertGreaterThan(topPopup.optionHeight, 30)
+		// Every row uses the same unified compact size as the top row.
+		let lowerFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 300,
+			defaultIndex: 0, count: 4, containerWidth: 440)
+		XCTAssertEqual(lowerFrame.height, 46.5, accuracy: 0.01)
+		XCTAssertEqual(lowerFrame.maxY, 297.5, accuracy: 0.01)
+		let lowerPopup = TonePopupView(options: ["ā", "á", "ǎ", "à"], maxHeight: 300 - TonePopupView.keyGap)
+		XCTAssertEqual(lowerPopup.bodyHeight, 46.5, accuracy: 0.01)
+		XCTAssertEqual(lowerPopup.verticalPadding, topPopup.verticalPadding, accuracy: 0.01)
+		XCTAssertEqual(lowerPopup.optionHeight, topPopup.optionHeight, accuracy: 0.01)
+		XCTAssertEqual(lowerPopup.boxCornerRadius, topPopup.boxCornerRadius, accuracy: 0.01)
+		XCTAssertEqual(lowerPopup.bodyCornerRadius, topPopup.bodyCornerRadius, accuracy: 0.01)
+		// Compensated hosts only leave 36pt above the first row; the bar still
+		// stays inside bounds and above the keys.
+		let compactFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 36,
+			defaultIndex: 0, count: 4, containerWidth: 440)
+		XCTAssertEqual(compactFrame.minY, 0)
+		XCTAssertLessThanOrEqual(compactFrame.maxY, 36)
+		XCTAssertGreaterThan(compactFrame.height, 20)
+		// Screen-edge clamping keeps the whole bar on screen.
+		let edgeFrame = KeyboardViewController.tonePopupFrame(keyMidX: 8, keyMinY: 300, defaultIndex: 0, count: 4, containerWidth: 440)
+		XCTAssertGreaterThanOrEqual(edgeFrame.minX, 4)
+		XCTAssertLessThanOrEqual(edgeFrame.maxX, 436)
+	}
+
 	func testSystemFooterDoesNotDependOnConnectionOrRotation() {
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 402, height: 874)))
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 874, height: 402)))

@@ -313,4 +313,70 @@ final class KeyboardWindowTests: XCTestCase {
 		XCTAssertEqual(field.value as? String, "1[/")
 	}
 
+	func testVowelLongPressToneMarks() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		let keyboard = app.otherElements["taosu-keyboard"]
+		if !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		func expectValue(_ value: String, file: StaticString = #filePath, line: UInt = #line) {
+			let predicate = NSPredicate(format: "value == %@", value)
+			expectation(for: predicate, evaluatedWith: field)
+			waitForExpectations(timeout: 4) { error in
+				if let error { XCTFail("等待输入值 \(value)：\(error)", file: file, line: line) }
+			}
+		}
+		let cellWidth: CGFloat = 124.0 / 3.0
+		func center(_ letter: String) -> XCUICoordinate {
+			app.buttons[letter].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+		}
+		func slideOnKeyRow(_ letter: String, steps: CGFloat, dy: CGFloat = 0) {
+			let frame = app.buttons[letter].frame
+			let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+			// Finger stays on the original key row (never moves up into the popup).
+			let target = app.coordinate(withNormalizedOffset: .zero).withOffset(
+				CGVector(dx: frame.midX + steps * cellWidth, dy: frame.midY + dy))
+			start.press(forDuration: 0.75, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.25)
+		}
+		XCTAssertEqual(field.value as? String ?? "", "")
+		var expected = ""
+
+		// System parity: a/e/v highlight the first option, u/i/o highlight the last.
+		let defaults = [("a", "ā"), ("e", "ē"), ("v", "ü"), ("u", "ù"), ("i", "ì"), ("o", "ò")]
+		for (letter, tone) in defaults {
+			center(letter).press(forDuration: 0.75)
+			expected += tone
+			expectValue(expected)
+		}
+
+		// Slide horizontally in place on the key row; release commits highlight.
+		let slides: [(String, CGFloat, CGFloat, String)] = [
+			("a", 1, 0, "á"),
+			("a", 3, 0, "à"),
+			("u", -1, 0, "ǔ"),
+			("u", -3, 0, "ū"),
+			("u", -6, 0, "ū"),
+			("u", 3, 0, "ù"),
+			("v", 1, 0, "ǖ"),
+			("v", 3, 0, "ǚ"),
+			("e", 2, 24, "ě"),
+			("i", -2, -20, "í")
+		]
+		for (letter, steps, dy, tone) in slides {
+			slideOnKeyRow(letter, steps: steps, dy: dy)
+			expected += tone
+			expectValue(expected)
+		}
+
+		// Short taps still type ordinary wubi codes.
+		app.buttons["o"].tap()
+		XCTAssertTrue(app.buttons["原码"].waitForExistence(timeout: 3))
+		app.buttons["原码"].tap()
+		expected += "o"
+		expectValue(expected)
+		capture("长按元音原地滑动选择声调", app: app)
+	}
 }
