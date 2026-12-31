@@ -444,6 +444,12 @@ final class KeyboardHeightTests: XCTestCase {
 		let a = try key("a")
 		let m = try key("m")
 		let delete = try XCTUnwrap(keys.first { !$0.isHidden && $0.accessibilityLabel == "退格" })
+		let l = try key("l")
+		// The blank margins beside row 2's a and l belong to those keys.
+		XCTAssertEqual(a.frame.minX, 0, accuracy: 0.01)
+		XCTAssertEqual(l.frame.maxX, 402, accuracy: 0.01)
+		XCTAssertTrue(content.hitTest(CGPoint(x: 1, y: a.frame.midY), with: nil) === a)
+		XCTAssertTrue(content.hitTest(CGPoint(x: 401, y: l.frame.midY), with: nil) === l)
 		// Adjacent keys now abut with zero spacing; the invisible margin is
 		// inside each button, so real touches stay inside the button bounds.
 		XCTAssertEqual(w.frame.minX, q.frame.maxX, accuracy: 0.01)

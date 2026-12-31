@@ -1182,8 +1182,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			let visuals = ordered.map(\.frame)
 			for (index, key) in ordered.enumerated() {
 				let visual = visuals[index]
-				let left = index > 0 ? max(0, (visual.minX - visuals[index - 1].maxX) / 2) : 0
-				let right = index + 1 < ordered.count ? max(0, (visuals[index + 1].minX - visual.maxX) / 2) : 0
+				// Outer edge keys, including row 2's a and l, own the side
+				// margins all the way to the screen edge like the system
+				// keyboard, so those blank areas are not dead zones.
+				let left = index > 0 ? max(0, (visual.minX - visuals[index - 1].maxX) / 2) : max(0, visual.minX)
+				let right = index + 1 < ordered.count ? max(0, (visuals[index + 1].minX - visual.maxX) / 2) : max(0, width - visual.maxX)
 				key.capInsets = UIEdgeInsets(top: top, left: left, bottom: bottom, right: right)
 				key.frame = visual.inset(by: UIEdgeInsets(top: -top, left: -left, bottom: -bottom, right: -right))
 			}
