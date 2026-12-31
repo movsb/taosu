@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import Security
 
 struct SyncSettings: Codable, Equatable {
 	var enabled = false
@@ -55,54 +54,61 @@ struct SyncReceipt: Codable, Equatable {
 	var success: Date?
 }
 
-enum SyncKeychain {
-	static let settings = "settings"
-	static let receipt = "receipt"
+struct SyncStore {
+	let directory: URL
+	static let settings = "config.json"
+	static let receipt = "status.json"
 
+	#if os(iOS)
+	static func shared() throws -> SyncStore {
+		guard let root = SharedDictionary.root else { throw CocoaError(.fileNoSuchFile) }
+		return SyncStore(directory: root.appendingPathComponent("Sync", isDirectory: true))
+	}
+	#endif
+
+	func read<T: Decodable>(_ name: String, as type: T.Type) throws -> T? {
+		do {
+			return try JSONDecoder().decode(type, from: Data(contentsOf: directory.appendingPathComponent(name)))
+		} catch CocoaError.fileReadNoSuchFile { return nil }
+	}
+
+	func write<T: Encodable>(_ value: T, to name: String) throws {
+		var folder = directory
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		var flags = URLResourceValues()
+		flags.isExcludedFromBackup = true
+		try folder.setResourceValues(flags)
+		let file = folder.appendingPathComponent(name)
+		let data = try JSONEncoder().encode(value)
+		var options: Data.WritingOptions = [.atomic]
+		#if os(iOS)
+		options.insert(.completeFileProtection)
+		#endif
+		try data.write(to: file, options: options)
+	}
+
+	#if os(iOS)
 	static func report(_ id: UUID, _ message: String, success: Bool = false) {
-		let last = try? read(receipt, as: SyncReceipt.self)
+		guard let store = try? shared(), let config = try? store.read(settings, as: SyncSettings.self),
+			config.revision == id else { return }
+		let last = try? store.read(receipt, as: SyncReceipt.self)
 		let date = success ? Date() : (last?.revision == id ? last?.success : nil)
 		let result = SyncReceipt(revision: id, message: message, success: date)
-		if result != last { try? write(result, to: receipt) }
+		if result != last { try? store.write(result, to: receipt) }
 	}
+	#endif
+}
 
-	private static func query(_ account: String) throws -> [String: Any] {
-		guard let group = Bundle.main.object(forInfoDictionaryKey: "TaosuSyncGroup") as? String,
-			!group.isEmpty else { throw failure(errSecMissingEntitlement) }
-		return [
-			kSecClass as String: kSecClassGenericPassword,
-			kSecAttrAccessGroup as String: group,
-			kSecAttrService as String: "taosu.sync",
-			kSecAttrAccount as String: account
-		]
+#if os(iOS)
+enum SharedDictionary {
+	static var root: URL? {
+		guard let group = Bundle.main.object(forInfoDictionaryKey: "TaosuAppGroup") as? String,
+			let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+		else { return nil }
+		return root
 	}
-
-	private static func failure(_ code: OSStatus) -> NSError {
-		NSError(domain: NSOSStatusErrorDomain, code: Int(code),
-			userInfo: [NSLocalizedDescriptionKey: "无法访问共享钥匙串（\(code)）"])
-	}
-
-	static func read<T: Decodable>(_ account: String, as type: T.Type) throws -> T? {
-		var request = try query(account)
-		request[kSecReturnData as String] = true
-		var item: CFTypeRef?
-		let code = SecItemCopyMatching(request as CFDictionary, &item)
-		if code == errSecItemNotFound { return nil }
-		guard code == errSecSuccess, let data = item as? Data else { throw failure(code) }
-		return try JSONDecoder().decode(type, from: data)
-	}
-
-	static func write<T: Encodable>(_ value: T, to account: String, insertOnly: Bool = false) throws {
-		var request = try query(account)
-		let attrs: [String: Any] = [
-			kSecValueData as String: try JSONEncoder().encode(value),
-			kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-		]
-		var code = insertOnly ? errSecItemNotFound : SecItemUpdate(request as CFDictionary, attrs as CFDictionary)
-		if code == errSecItemNotFound {
-			request.merge(attrs) { _, new in new }
-			code = SecItemAdd(request as CFDictionary, nil)
-		}
-		guard code == errSecSuccess else { throw failure(code) }
+	static var index: URL? {
+		root?.appendingPathComponent("wanxiang-wubi.idx")
 	}
 }
+#endif

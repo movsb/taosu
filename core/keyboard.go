@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -29,11 +30,7 @@ func NewKeyboard(base *Dictionary, dir string) (*Keyboard, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := &Keyboard{base: base, Usage: s, roots: make(map[rune]string)}
-	priorities := map[rune]dictionaryRow{}
-	for _, row := range base.wubi {
-		updateRoot(row, k.roots, priorities)
-	}
+	k := &Keyboard{base: base, Usage: s, roots: base.WubiRoots()}
 	k.reload()
 	k.Worker = NewSyncWorker(s, k.reload)
 	go func() {
@@ -57,6 +54,22 @@ func (k *Keyboard) reload() {
 func (k *Keyboard) publish(u *UserSnapshot) {
 	rows := frequencyRows(u, k.roots, k.base.Contains, 0)
 	k.current.Store(&keyboardIndex{u, newDictionary(rows, nil)})
+}
+
+// WubiRoots returns the same single-character codes for indexing and collection.
+func (d *Dictionary) WubiRoots() map[rune]string {
+	roots := make(map[rune]string)
+	priorities := map[rune]dictionaryRow{}
+	for _, row := range d.wubi {
+		updateRoot(row, roots, priorities)
+	}
+	return roots
+}
+
+func (k *Keyboard) CanCollect(word, prefix string) bool {
+	code := k.PhraseCode(word)
+	idx := k.current.Load()
+	return prefix != "" && strings.HasPrefix(code, prefix) && !k.base.Contains(word) && idx != nil && !idx.extra.Contains(word) && !idx.user.Excluded(word, code)
 }
 
 func (k *Keyboard) PhraseCode(word string) string {

@@ -41,6 +41,8 @@ type Downloader struct {
 	Directory string
 	Client    *http.Client
 	Sources   []Source
+	Force     bool // User-initiated refresh still uses conditional requests.
+	Progress  func(current, total int)
 }
 
 func (u Downloader) Check(ctx context.Context, now time.Time) (time.Duration, error) {
@@ -58,7 +60,10 @@ func (u Downloader) Check(ctx context.Context, now time.Time) (time.Duration, er
 	sources := u.Sources
 	delay := week
 	var failures []error
-	for _, source := range sources {
+	for i, source := range sources {
+		if u.Progress != nil {
+			u.Progress(i+1, len(sources))
+		}
 		if ctx.Err() != nil {
 			return retry, ctx.Err()
 		}
@@ -71,7 +76,7 @@ func (u Downloader) Check(ctx context.Context, now time.Time) (time.Duration, er
 			delay = min(delay, retry)
 			continue
 		}
-		if old.Next.After(now) && (exists || old.Failed) {
+		if !u.Force && old.Next.After(now) && (exists || old.Failed) {
 			delay = min(delay, old.Next.Sub(now))
 			continue
 		}

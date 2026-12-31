@@ -20,10 +20,11 @@ struct TaosuApp: App {
 					}
 					Section {
 						NavigationLink("数据同步") { SyncSettingsView() }
+						NavigationLink("外部词库") { DictionariesView() }
 					}
 					Section("功能说明") {
 						Text("五笔 86、候选翻页及数字符号。空格选首词，回车直接提交当前编码，例如输入 hello 后按回车即可上屏 hello。")
-						Text("输入 zm 进入造词，选字后点保存或按回车。暂不支持扩展词库。个人签名到期后需通过 Xcode 重新部署。")
+						Text("输入 zm 进入造词，选字后点保存或按回车。安装外部词库后，停输 3 秒可查看外部候选。个人签名到期后需通过 Xcode 重新部署。")
 					}
 					Section("关于") {
 						NavigationLink("第三方许可") {
@@ -74,6 +75,10 @@ private struct SyncSettingsView: View {
 		Form {
 			Section {
 				Toggle("启用同步", isOn: $draft.enabled)
+				Label("未开启「允许完全访问」时，桃酥键盘无法同步。", systemImage: "info.circle")
+					.font(.footnote)
+				Text("设置 → 通用 → 键盘 → 键盘 → 桃酥 → 允许完全访问")
+					.font(.footnote).foregroundStyle(.secondary)
 				TextField("服务器地址", text: $draft.server, prompt: Text("https://sync.example.com"))
 					.keyboardType(.URL)
 					.textInputAutocapitalization(.never)
@@ -85,7 +90,7 @@ private struct SyncSettingsView: View {
 			} header: {
 				Text("自建服务器")
 			} footer: {
-				Text("请填写服务器根地址和本设备的令牌。内网 IP 可用 HTTP，令牌和数据会明文传输，仅限可信网络。启用后，键盘会向此服务器同步选词、次数及排除规则。需在系统设置中允许桃酥键盘完全访问。")
+				Text("请填写服务器根地址和本设备的令牌。内网 IP 可用 HTTP，令牌和数据会明文传输，仅限可信网络。启用后，键盘会向此服务器同步选词、次数及排除规则。")
 			}
 			Section {
 				Button(testing ? "正在测试…" : "测试连接") {
@@ -127,10 +132,11 @@ private struct SyncSettingsView: View {
 
 	private func refresh() {
 		do {
-			let current = try SyncKeychain.read(SyncKeychain.settings, as: SyncSettings.self)
+			let store = try SyncStore.shared()
+			let current = try store.read(SyncStore.settings, as: SyncSettings.self)
 			if !loaded || draft == saved { draft = current ?? SyncSettings() }
 			saved = current
-			let result = try SyncKeychain.read(SyncKeychain.receipt, as: SyncReceipt.self)
+			let result = try store.read(SyncStore.receipt, as: SyncReceipt.self)
 			receipt = result?.revision == current?.revision ? result : nil
 			loaded = true
 		} catch {
@@ -155,7 +161,7 @@ private struct SyncSettingsView: View {
 		next.revision = UUID()
 		next.reset = reset ? UUID().uuidString.replacingOccurrences(of: "-", with: "") : nil
 		do {
-			try SyncKeychain.write(next, to: SyncKeychain.settings)
+			try SyncStore.shared().write(next, to: SyncStore.settings)
 			saved = next
 			draft = next
 			receipt = nil

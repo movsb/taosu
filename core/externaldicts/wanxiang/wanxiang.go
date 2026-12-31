@@ -33,11 +33,12 @@ func definition() dictionary {
 	return dictionary{
 		Name: "wanxiang", URL: repositoryURL,
 		Notice:  "# 万象外部词库\n\n作者：amzxyz 及 rime-wanxiang-data 项目贡献者。\n来源：" + repositoryURL + "\n\n许可：CC BY 4.0，https://creativecommons.org/licenses/by/4.0/ 。\n修改：合并中文全拼词库，去除声调、ü 转为 v，移除权重，按词条与拼音组合去重；不同读音分别保留。五笔码由桃酥内置单字生成。未使用上游原创程序代码。\n\n",
-		Sources: sources(), RetiredSources: retiredSources(),
+		Sources: Sources(), RetiredSources: retiredSources(),
 	}
 }
 
-func sources() []engine.Source {
+// Sources returns the ordered tables used by desktop and mobile builds.
+func Sources() []engine.Source {
 	const upstream = "https://raw.githubusercontent.com/amzxyz/rime-wanxiang-data/wanxiang/"
 	var sources []engine.Source
 	// Full-Pinyin Chinese data only: no English, mixed input, abbreviations or

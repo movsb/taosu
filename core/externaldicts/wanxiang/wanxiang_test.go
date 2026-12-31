@@ -17,7 +17,7 @@ import (
 )
 
 func TestWanxiangSourcesExcludeNonFullPinyinData(t *testing.T) {
-	for _, source := range sources() {
+	for _, source := range Sources() {
 		for _, excluded := range []string{"abbrev", "t9_abbrev", "en", "mixed", "cuoyin"} {
 			if strings.HasSuffix(source.URL, "/"+excluded+".dict.yaml") {
 				t.Fatalf("unexpected dictionary: %s", source.URL)

@@ -3,6 +3,28 @@ import UIKit
 
 @MainActor
 final class KeyboardHeightTests: XCTestCase {
+	func testKeyboardContentStaysOpaqueAfterSwitching() {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		guard let content = controller.view.subviews.first(where: { $0.accessibilityIdentifier == "taosu-keyboard-content" }) else {
+			return XCTFail("Missing keyboard content")
+		}
+		controller.viewWillAppear(false)
+		controller.viewWillDisappear(false)
+		controller.viewWillAppear(false)
+		controller.view.layoutIfNeeded()
+		XCTAssertEqual(content.frame, controller.view.bounds)
+		XCTAssertTrue(content.isOpaque)
+		guard let color = content.backgroundColor else { return XCTFail("Missing keyboard background") }
+		for style in [UIUserInterfaceStyle.light, .dark] {
+			XCTAssertEqual(color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor.alpha, 1)
+		}
+	}
+
 	func testPhraseRowAndCancel() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()
@@ -138,5 +160,55 @@ final class KeyboardCompositionTests: XCTestCase {
 		composition.finish(proxy: document)
 		XCTAssertEqual(document.committed, "染a")
 		XCTAssertNil(document.marked)
+	}
+}
+
+@MainActor
+final class ExternalCandidateTests: XCTestCase {
+	private final class TestKeyboard: KeyboardViewController {
+		let document = CompositionDocument()
+		override var textDocumentProxy: UITextDocumentProxy { document }
+		let path = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		override var externalIndex: URL? { path }
+	}
+
+	func testDelayedLookupAndDiscard() throws {
+		let controller = TestKeyboard()
+		defer { try? FileManager.default.removeItem(at: controller.path) }
+		let root = controller.view!
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let bar = try XCTUnwrap(content.subviews.compactMap { $0 as? UICollectionView }.first)
+		let shortcut = try XCTUnwrap(keys.first { $0.currentTitle == "外词" })
+		func tap(_ name: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == name })
+			key.sendActions(for: .touchUpInside)
+		}
+
+		// One real word in its four-letter bucket, with no writes to the App Group.
+		var data = Data("TSWB02\0\0\u{1}\0\0\0".utf8)
+		let bucket = "imde".utf8.reduce(0) { $0 * 26 + Int($1) - 97 }
+		let bucketCount = 26 * 26 * 26 * 26
+		let start = UInt32(12 + 4 * (bucketCount + 1))
+		let word = Data("尚有\0".utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] })
+		let table = (0...bucketCount).map { $0 <= bucket ? start : start + UInt32(word.count) }
+		table.withUnsafeBytes { data.append(contentsOf: $0) }
+		data.append(word)
+		try data.write(to: controller.path)
+		for letter in "imde" { try tap(String(letter)) }
+		let local = bar.numberOfItems(inSection: 0)
+		XCTAssertTrue(shortcut.isHidden)
+		RunLoop.main.run(until: Date().addingTimeInterval(1))
+		try tap("a")
+		RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+		XCTAssertTrue(shortcut.isHidden)
+		controller.textWillChange(nil)
+		for letter in "imde" { try tap(String(letter)) }
+		RunLoop.main.run(until: Date().addingTimeInterval(3.6))
+		XCTAssertFalse(shortcut.isHidden)
+		XCTAssertEqual(bar.numberOfItems(inSection: 0), local + 1)
+		XCTAssertEqual(controller.document.marked, "imde")
+		controller.viewWillDisappear(false)
+		XCTAssertTrue(shortcut.isHidden)
 	}
 }

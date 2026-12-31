@@ -45,8 +45,8 @@
 			</dict>
 		</dict>
 	</dict>
-	<key>TaosuSyncGroup</key>
-	<string>$(AppIdentifierPrefix)$(TAOSU_SYNC_GROUP)</string>
+	<key>TaosuAppGroup</key>
+	<string>$(TAOSU_APP_GROUP)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleExecutable</key>

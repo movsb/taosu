@@ -59,3 +59,13 @@ final class MobileEngine {
 		return view
 	}
 }
+
+#if os(iOS)
+extension MobileEngine {
+	static func externalWords(code: String, index: URL) -> [String] {
+		guard let result = TaosuLookupIndex(index.path, code) else { return [] }
+		defer { TaosuFree(result) }
+		return (try? JSONDecoder().decode([String].self, from: Data(String(cString: result).utf8))) ?? []
+	}
+}
+#endif

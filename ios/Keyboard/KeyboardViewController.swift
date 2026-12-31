@@ -173,11 +173,12 @@ private final class CandidateCell: UICollectionViewCell {
 		super.traitCollectionDidChange(previousTraitCollection)
 		refreshAppearance()
 	}
-	func configure(text: String, index: Int) {
+	func configure(text: String, index: Int, external: Bool) {
+		label.textColor = external ? .systemBlue : .label
 		label.text = text
 		first = index == 0
 		isAccessibilityElement = true
-		accessibilityLabel = text
+		accessibilityLabel = external ? "外部词，" + text : text
 		accessibilityTraits = .button
 		accessibilityIdentifier = "taosu-candidate-\(index)"
 		refreshAppearance()
@@ -191,6 +192,7 @@ private final class CandidateCell: UICollectionViewCell {
 
 private final class CandidateStrip: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
 	private var words: [String] = []
+	private var localCount = 0
 	private var code = ""
 	var select: ((Int) -> Void)?
 
@@ -218,19 +220,27 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 		}
 	}
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-	func update(words: [String], code: String) {
-		guard words != self.words || code != self.code else { return }
-		self.words = words
+	func update(words: [String], external: [String], code: String) {
+		let all = words + external
+		guard all != self.words || code != self.code || localCount != words.count else { return }
+		let appendOnly = self.code == code && words == self.words && !external.isEmpty
+		localCount = words.count
 		self.code = code
-		// A new composition starts at the first candidate. Scrolling itself
-		// never reloads the list or changes the engine's selection.
-		setContentOffset(.zero, animated: false)
+		self.words = all
+		// A late result extends the list without moving the current scroll position.
+		if !appendOnly { setContentOffset(.zero, animated: false) }
 		reloadData()
 	}
+
+	func showExternal() {
+		guard localCount < words.count else { return }
+		scrollToItem(at: IndexPath(item: localCount, section: 0), at: .left, animated: true)
+	}
+
 	func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { words.count }
 	func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
 		let cell = dequeueReusableCell(withReuseIdentifier: "candidate", for: indexPath) as! CandidateCell
-		cell.configure(text: words[indexPath.item], index: indexPath.item)
+		cell.configure(text: words[indexPath.item], index: indexPath.item, external: indexPath.item >= localCount)
 		return cell
 	}
 	func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
@@ -253,6 +263,11 @@ class KeyboardViewController: UIInputViewController {
 	private var savePhrase: KeyboardKey!
 	private var phraseHeight: CGFloat { engine.view.composing ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
+	private let externalButton = UIButton(type: .system)
+	var externalIndex: URL? { SharedDictionary.index }
+	private var externalWords: [String] = []
+	private var pendingCode = ""
+	private var lookupTask: Task<Void, Never>?
 	private let spaceHint = UILabel()
 	private var letterRows: [[KeyboardKey]] = []
 	private var symbolRows: [[KeyboardKey]] = []
@@ -318,9 +333,20 @@ class KeyboardViewController: UIInputViewController {
 		])
 		candidateBar.select = { [weak self] index in
 			self?.feedback?.keyDown()
-			self?.perform("select-candidate", text: String(index))
+			guard let self else { return }
+			let offset = index - self.engine.view.total
+			if offset < 0 {
+				self.perform("select-candidate", text: String(index))
+			} else if self.externalWords.indices.contains(offset) {
+				self.perform("external", text: self.externalWords[offset])
+			}
 		}
 		contentView.addSubview(candidateBar)
+		externalButton.setTitle("外词", for: .normal)
+		externalButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+		externalButton.accessibilityLabel = "跳到外部候选"
+		externalButton.addAction(UIAction { [weak self] _ in self?.candidateBar.showExternal() }, for: .touchUpInside)
+		contentView.addSubview(externalButton)
 		errorLabel.font = .systemFont(ofSize: 13)
 		errorLabel.textColor = .secondaryLabel
 		errorLabel.isHidden = true
@@ -559,14 +585,17 @@ class KeyboardViewController: UIInputViewController {
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
 
-		let phraseTop: CGFloat = modern && !landscape ? topInset : 3
+		let candidateMargin: CGFloat = 3
+		let phraseTop = max(candidateMargin, topInset)
 		cancelPhrase.frame = CGRect(x: margin, y: phraseTop, width: 56, height: phraseHeight)
 		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
 		phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
 		let candidateTop = phraseTop + phraseHeight
-		let candidateHeight = header - 3 - candidateTop
+		let candidateHeight = header - candidateMargin - candidateTop
 		errorLabel.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
-		candidateBar.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
+		let shortcut: CGFloat = externalButton.isHidden ? 0 : 46
+		externalButton.frame = CGRect(x: width - margin - shortcut, y: candidateTop, width: shortcut, height: candidateHeight)
+		candidateBar.frame = CGRect(x: margin, y: candidateTop, width: max(0, width - margin * 2 - shortcut), height: candidateHeight)
 		candidateBar.collectionViewLayout.invalidateLayout()
 	}
 
@@ -581,7 +610,12 @@ class KeyboardViewController: UIInputViewController {
 	private func perform(_ action: String, key: MobileEngine.Key = .other, text: String = "", index: Int? = nil) {
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
 		view.accessibilityValue = "mode=\(mode) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
-		let result = engine.request(action, key: key, text: text, index: index)
+		let result: MobileView
+		if action == "key", key == .space, engine.view.total == 0, let first = externalWords.first {
+			result = engine.request("external", text: first)
+		} else {
+			result = engine.request(action, key: key, text: text, index: index)
+		}
 		updatingText = true
 		if result.error.isEmpty {
 			composition.update(code: result.hostCode, commit: result.commit, proxy: textDocumentProxy)
@@ -603,6 +637,26 @@ class KeyboardViewController: UIInputViewController {
 				self.engine.request("view")
 				self.render()
 			}
+		}
+	}
+
+	// Only refresh on a new composition. UIKit also renders for unrelated text
+	// notifications, which must not postpone or restart the three-second delay.
+	private func scheduleLookup(_ code: String) {
+		guard pendingCode != code else { return }
+		lookupTask?.cancel()
+		pendingCode = code
+		externalWords = []
+		guard (1...4).contains(code.utf8.count), !code.hasPrefix("z") else { return }
+		lookupTask = Task { [weak self] in
+			do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+			guard let index = self?.externalIndex else { return }
+			let words = await Task.detached(priority: .utility) {
+				MobileEngine.externalWords(code: code, index: index)
+			}.value
+			guard !Task.isCancelled, let self, self.pendingCode == code, !words.isEmpty else { return }
+			self.externalWords = words
+			self.render()
 		}
 	}
 
@@ -632,7 +686,9 @@ class KeyboardViewController: UIInputViewController {
 		errorLabel.text = message
 		errorLabel.isHidden = message.isEmpty
 		candidateBar.isHidden = !message.isEmpty
-		candidateBar.update(words: current.candidates ?? [], code: current.code)
+		scheduleLookup(current.composing || symbols || !current.error.isEmpty ? "" : current.code)
+		externalButton.isHidden = externalWords.isEmpty || current.total == 0
+		candidateBar.update(words: current.candidates ?? [], external: externalWords, code: current.code)
 		for row in letterRows { for key in row { key.isHidden = symbols } }
 		let symbolValues = ["1234567890", "-/:;()¥&@\"", "。，？！、"]
 		for (rowIndex, row) in symbolRows.enumerated() {
@@ -661,13 +717,16 @@ class KeyboardViewController: UIInputViewController {
 	}
 
 	private func refreshAppearance() {
-		// UIKit already draws the rounded keyboard material behind the remote
-		// extension. An opaque rectangle exposes its 17pt top/bottom margins
-		// as separate bands and hides the system's rounded appearance.
+		// Keep the system chrome outside the extension. A previous keyboard
+		// can remain visible through the key gaps even after switching ends.
 		view.backgroundColor = .clear
 		view.isOpaque = false
-		contentView.backgroundColor = .clear
-		contentView.isOpaque = false
+		contentView.backgroundColor = UIColor { traits in
+			traits.userInterfaceStyle == .dark
+				? UIColor(white: 0.14, alpha: 1)
+				: UIColor(red: 224/255, green: 226/255, blue: 232/255, alpha: 1)
+		}
+		contentView.isOpaque = true
 	}
 	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
 		super.traitCollectionDidChange(previousTraitCollection)
@@ -710,39 +769,26 @@ class KeyboardViewController: UIInputViewController {
 
 	private func startSync() {
 		TaosuSync(nil, nil)
+		// Offline keyboards can read the shared index without accessing sync credentials.
+		guard hasFullAccess else { return }
 		do {
-			let legacy = URL.applicationSupportDirectory.appendingPathComponent("Taosu/sync.json")
-			var settings = try SyncKeychain.read(SyncKeychain.settings, as: SyncSettings.self)
-			if FileManager.default.fileExists(atPath: legacy.path) {
-				if settings == nil {
-					let old = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: legacy))
-					guard let server = old["server"], let token = old["token"] else { return }
-					let imported = SyncSettings(enabled: true, server: server, token: token)
-					guard imported.endpoint != nil else { return }
-					try SyncKeychain.write(imported, to: SyncKeychain.settings, insertOnly: true)
-					settings = imported
-				}
-				try FileManager.default.removeItem(at: legacy)
-			}
-			guard let config = settings, config.enabled, config.endpoint != nil else { return }
-			let last = try SyncKeychain.read(SyncKeychain.receipt, as: SyncReceipt.self)
+			let store = try SyncStore.shared()
+			guard let config = try store.read(SyncStore.settings, as: SyncSettings.self),
+				config.enabled, config.endpoint != nil else { return }
+			let last = try store.read(SyncStore.receipt, as: SyncReceipt.self)
 			let changed = last?.revision != config.revision
-			guard hasFullAccess else {
-				SyncKeychain.report(config.revision, "请允许桃酥键盘完全访问")
-				return
-			}
 			let request = KeyboardSyncRequest(server: config.server, token: config.token,
 				revision: config.revision, reset: config.reset,
 				force: changed || last?.success == nil || last?.message == "请允许桃酥键盘完全访问")
 			let data = try JSONEncoder().encode(request)
-			if changed { SyncKeychain.report(config.revision, "正在同步") }
+			if changed { SyncStore.report(config.revision, "正在同步") }
 			let error = TaosuSync(String(decoding: data, as: UTF8.self)) { value, success in
 				guard let value, let id = UUID(uuidString: String(cString: value)) else { return }
-				SyncKeychain.report(id, success == 1 ? "同步成功" : "同步失败，稍后重试", success: success == 1)
+				SyncStore.report(id, success == 1 ? "同步成功" : "同步失败，稍后重试", success: success == 1)
 			}
 			if let error {
 				defer { TaosuFree(error) }
-				SyncKeychain.report(config.revision, String(cString: error))
+				SyncStore.report(config.revision, String(cString: error))
 			}
 		} catch {
 			errorLabel.text = "无法读取同步设置，请在桃酥 App 中检查"

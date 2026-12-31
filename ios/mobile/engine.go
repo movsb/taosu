@@ -97,6 +97,15 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 	}
 	var result core.Result
 	switch action {
+	case "external":
+		if e.composing || e.keyboard == nil || !e.keyboard.CanCollect(text, e.engine.Code()) {
+			return e.response(core.Result{}, "候选已失效")
+		}
+		if err := e.keyboard.AddWubiPhrase(text); err != nil {
+			return e.response(core.Result{}, err.Error())
+		}
+		e.engine.Discard()
+		return e.response(core.Result{Handled: true, Commit: text}, "")
 	case "view":
 	case "commit":
 		result = e.engine.Handle(core.Event{Key: core.Space})

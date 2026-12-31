@@ -237,8 +237,21 @@ func TestWubiPhrase(t *testing.T) {
 	if r := e.Request("discard", 0, ""); r.Composing || r.Phrase != "" || r.Commit != "" {
 		t.Fatal(r)
 	}
+	typeText(e, "vb")
+	if !e.keyboard.CanCollect("好你", "vb") || e.keyboard.CanCollect("好你好", "vb") || e.keyboard.CanCollect("你好", "wq") {
+		t.Fatal("外部候选应过滤内置和已收录词")
+	}
+	if r := e.Request("external", 0, "你你"); r.Error == "" || r.Code != "vb" || r.Commit != "" {
+		t.Fatal(r)
+	}
+	if r := e.Request("external", 0, "好你"); r.Commit != "好你" || r.Code != "" || !r.Handled {
+		t.Fatal(r)
+	}
+	if r := typeText(open(), "vbwq"); r.Total != 1 || r.Candidates[0] != "好你" {
+		t.Fatal(r)
+	}
 	u, err := core.LoadUser(dir)
-	if err != nil || len(u.Counts) != 1 || u.Counts["好你好"] != 1 {
+	if err != nil || len(u.Counts) != 2 || u.Counts["好你"] != 1 || u.Counts["好你好"] != 1 {
 		t.Fatal(u, err)
 	}
 }

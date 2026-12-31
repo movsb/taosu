@@ -65,3 +65,22 @@ precondition(!engine.request("save").error.isEmpty && engine.view.phrase == "没
 engine.request("discard")
 precondition(!engine.view.composing && engine.view.phrase.isEmpty)
 print("PASS: zm 造词、隐藏预编辑、保存失败保留草稿及取消")
+
+func testSyncStore() throws {
+	let store = SyncStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+	defer { try? FileManager.default.removeItem(at: store.directory) }
+	var original = settings
+	original.enabled = true
+	original.reset = UUID().uuidString
+	let status = SyncReceipt(revision: original.revision, message: "同步成功", success: Date(timeIntervalSince1970: 1234567890))
+	try store.write(original, to: SyncStore.settings)
+	try store.write(status, to: SyncStore.receipt)
+	let saved = try store.read(SyncStore.settings, as: SyncSettings.self)
+	let receipt = try store.read(SyncStore.receipt, as: SyncReceipt.self)
+	precondition(saved == original && receipt == status)
+	try store.write(settings, to: SyncStore.settings)
+	let newer = try store.read(SyncStore.settings, as: SyncSettings.self)
+	precondition(newer == settings)
+}
+try testSyncStore()
+print("PASS: 读写同步配置、令牌与状态，验证设置更新")
