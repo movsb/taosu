@@ -183,6 +183,29 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.marked, "d")
 	}
 
+	func testDoubleSpaceInsertsPeriodWhenEnabled() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.document.committed = "你好"
+		controller.loadViewIfNeeded()
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let space = try XCTUnwrap(keys.first { $0.subviews.contains { ($0 as? UILabel)?.text == "五" } })
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "你好 ")
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "你好。")
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "你好。 ")
+		controller.periodShortcutEnabled = false
+		space.sendActions(for: .touchUpInside)
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "你好。   ")
+	}
+
 	func testToneOptionsCoverVowelsAndUmlaut() {
 		XCTAssertEqual(KeyboardViewController.toneOptions["a"], ["ā", "á", "ǎ", "à"])
 		XCTAssertEqual(KeyboardViewController.toneOptions["e"], ["ē", "é", "ě", "è"])

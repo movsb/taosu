@@ -585,6 +585,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var shift = ShiftState.off
 	private var lastShiftTap: TimeInterval = 0
 	private static let shiftDoubleTapInterval: TimeInterval = 0.5
+	private var lastSpaceTap: TimeInterval = 0
+	var periodShortcutEnabled = true
+	private static let periodShortcutInterval: TimeInterval = 0.5
 	private var symbols = false
 	private var extraSymbols = false
 	private var deleteTimer: Timer?
@@ -890,6 +893,17 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private func resetShift() {
 		shift = .off
 		lastShiftTap = 0
+		lastSpaceTap = 0
+	}
+
+	private func refreshPeriodShortcutSetting() {
+		for domain in ["com.apple.keyboard.preferences", "com.apple.Preferences"] {
+			guard let preferences = UserDefaults.standard.persistentDomain(forName: domain),
+				let value = preferences["KeyboardPeriodShortcut"] as? NSNumber else { continue }
+			periodShortcutEnabled = value.boolValue
+			return
+		}
+		periodShortcutEnabled = true
 	}
 
 	private func toggleShift() {
@@ -909,6 +923,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			shift = .off
 			lastShiftTap = 0
 		}
+		lastSpaceTap = 0
 	}
 
 	private func addKey(_ title: String, style: KeyboardKey.Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) -> KeyboardKey {
@@ -1014,6 +1029,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		updateHeight()
 		feedback?.hapticsAvailable = hasFullAccess
 		feedback?.refreshSoundSetting()
+		refreshPeriodShortcutSetting()
 		startSync()
 	}
 
@@ -1167,6 +1183,13 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
 		view.accessibilityValue = "mode=\(mode) initial=\(measuredHeight) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
 		let wasUnicode = engine.view.unicode
+		let now = ProcessInfo.processInfo.systemUptime
+		let isIdleSpace = action == "key" && key == .space && !wasUnicode
+		let doubleSpace = isIdleSpace && periodShortcutEnabled
+			&& lastSpaceTap > 0 && now - lastSpaceTap <= Self.periodShortcutInterval
+			&& engine.view.total == 0 && engine.view.code.isEmpty && !engine.view.composing
+			&& externalWords.isEmpty
+		if !isIdleSpace { lastSpaceTap = 0 }
 		let result: MobileView
 		if action == "key", key == .space, !wasUnicode, engine.view.total == 0, let first = externalWords.first {
 			result = engine.request("external", text: first)
@@ -1184,12 +1207,29 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 		if result.error.isEmpty && !result.handled && action == "key" {
 			switch key {
-			case .backspace: textDocumentProxy.deleteBackward()
-			case .space: textDocumentProxy.insertText(" ")
-			case .enter: textDocumentProxy.insertText("\n")
-			case .text: textDocumentProxy.insertText(text)
-			default: break
+			case .backspace:
+				textDocumentProxy.deleteBackward()
+				lastSpaceTap = 0
+			case .space:
+				if doubleSpace {
+					textDocumentProxy.deleteBackward()
+					textDocumentProxy.insertText("。")
+					lastSpaceTap = 0
+				} else {
+					textDocumentProxy.insertText(" ")
+					lastSpaceTap = isIdleSpace && periodShortcutEnabled ? now : 0
+				}
+			case .enter:
+				textDocumentProxy.insertText("\n")
+				lastSpaceTap = 0
+			case .text:
+				textDocumentProxy.insertText(text)
+				lastSpaceTap = 0
+			default:
+				lastSpaceTap = 0
 			}
+		} else if !isIdleSpace || result.handled || !result.error.isEmpty {
+			lastSpaceTap = 0
 		}
 		updatingText = false
 		render()
