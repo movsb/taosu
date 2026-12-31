@@ -126,6 +126,21 @@ final class KeyboardWindowTests: XCTestCase {
 		return LayoutSample(candidate: box, root: root, host: host, firstKeyTop: firstKeyTop)
 	}
 
+	func testNativeEntry() {
+		let app = XCUIApplication()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		app.launch()
+		field.tap()
+		if app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) {
+			globe(in: app).tap()
+			app.launch()
+			field.tap()
+		}
+		selectTaosu(in: app)
+		app.buttons["i"].tap()
+		print("ENTRY", app.otherElements["taosu-keyboard"].value ?? "-")
+	}
+
 	func testCandidateTopAcrossKeyboardSwitch() throws {
 		continueAfterFailure = false
 		let app = XCUIApplication()
@@ -139,8 +154,12 @@ final class KeyboardWindowTests: XCTestCase {
 		}
 		func sample(_ name: String) throws {
 			XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-			for letter in "im" { app.buttons[String(letter)].tap() }
+			for letter in "imya" { app.buttons[String(letter)].tap() }
 			let measured = try candidateSpacing(app, name)
+			if #available(iOS 26.0, *) {
+				XCTAssertEqual(measured.candidate.minY - (app.frame.maxY - measured.host), 17, accuracy: 1, "\(name) 顶部留白")
+				XCTAssertEqual(measured.candidate.height, 33, accuracy: 1, "\(name) 候选行高度")
+			}
 			if let baseline {
 				XCTAssertEqual(measured.candidate.minY, baseline.candidate.minY, accuracy: 1, "\(name) 候选栏顶部位置变化")
 				XCTAssertEqual(measured.candidate.height, baseline.candidate.height, accuracy: 1, "\(name) 候选词框高度变化")
@@ -149,9 +168,6 @@ final class KeyboardWindowTests: XCTestCase {
 				XCTAssertEqual(measured.host, baseline.host, accuracy: 1, "\(name) 宿主键盘高度变化 \(measured.host) vs \(baseline.host)")
 			} else {
 				baseline = measured
-				if #available(iOS 26.0, *) {
-					XCTAssertEqual(measured.candidate.minY - (app.frame.maxY - measured.host), 17, accuracy: 1, "候选栏上方应保留系统顶部间距")
-				}
 			}
 			app.buttons["原码"].tap()
 		}
@@ -217,6 +233,36 @@ final class KeyboardWindowTests: XCTestCase {
 		selectTaosu(in: app)
 		for letter in "im" { app.buttons[String(letter)].tap() }
 		capture("切换输入法后的顶部圆角", app: app)
+	}
+
+	func testFirstKeyStaysInComposition() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		let keyboard = app.otherElements["taosu-keyboard"]
+		if !keyboard.exists && !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		app.buttons["i"].tap()
+		XCTAssertTrue(app.buttons["原码"].waitForExistence(timeout: 3))
+		for letter in "mde" { app.buttons[String(letter)].tap() }
+		let word = app.collectionViews["taosu-candidates"].descendants(matching: .any)
+			.matching(NSPredicate(format: "label == %@", "没有")).firstMatch
+		XCTAssertTrue(word.waitForExistence(timeout: 3))
+		word.tap()
+		XCTAssertEqual(field.value as? String, "没有")
+		app.staticTexts["dismiss-for-probe"].tap()
+		XCTAssertTrue(keyboard.waitForNonExistence(timeout: 4))
+		field.tap()
+		app.buttons["a"].tap()
+		let first = app.descendants(matching: .any).matching(identifier: "taosu-candidate-0").firstMatch
+		XCTAssertTrue(first.waitForExistence(timeout: 3))
+		let candidate = first.label
+		first.tap()
+		// Tapping the field can put the caret on either side of the word.
+		let text = field.value as? String
+		XCTAssertTrue(text == "没有" + candidate || text == candidate + "没有", field.debugDescription)
 	}
 
 	func testWubiOnlyAndReturnCommitsCode() {

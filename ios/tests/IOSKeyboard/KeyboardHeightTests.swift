@@ -3,7 +3,7 @@ import UIKit
 
 @MainActor
 final class KeyboardHeightTests: XCTestCase {
-	func testKeyboardContentStaysOpaqueAfterSwitching() {
+	func testKeyboardCoversOutgoingKeysOnlyDuringTransition() {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()
 			override var textDocumentProxy: UITextDocumentProxy { document }
@@ -13,15 +13,21 @@ final class KeyboardHeightTests: XCTestCase {
 		guard let content = controller.view.subviews.first(where: { $0.accessibilityIdentifier == "taosu-keyboard-content" }) else {
 			return XCTFail("Missing keyboard content")
 		}
-		controller.viewWillAppear(false)
-		controller.viewWillDisappear(false)
-		controller.viewWillAppear(false)
-		controller.view.layoutIfNeeded()
-		XCTAssertEqual(content.frame, controller.view.bounds)
-		XCTAssertTrue(content.isOpaque)
-		guard let color = content.backgroundColor else { return XCTFail("Missing keyboard background") }
-		for style in [UIUserInterfaceStyle.light, .dark] {
-			XCTAssertEqual(color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor.alpha, 1)
+		XCTAssertEqual((controller.view as? UIInputView)?.inputViewStyle, .keyboard)
+		for animated in [false, true] {
+			controller.beginAppearanceTransition(true, animated: animated)
+			controller.view.layoutIfNeeded()
+			XCTAssertEqual(content.frame, controller.view.bounds)
+			XCTAssertTrue(content.isOpaque)
+			for style in [UIUserInterfaceStyle.light, .dark] {
+				let traits = UITraitCollection(userInterfaceStyle: style)
+				XCTAssertEqual(content.backgroundColor?.resolvedColor(with: traits).cgColor.alpha, 1)
+			}
+			controller.endAppearanceTransition()
+			XCTAssertFalse(content.isOpaque)
+			XCTAssertEqual(content.backgroundColor?.cgColor.alpha, 0)
+			controller.beginAppearanceTransition(false, animated: animated)
+			controller.endAppearanceTransition()
 		}
 	}
 
@@ -84,6 +90,30 @@ final class KeyboardHeightTests: XCTestCase {
 		controller.viewWillAppear(false)
 		controller.viewWillLayoutSubviews()
 		XCTAssertEqual(heights.first?.constant, firstHeight)
+	}
+
+	func testCandidateRowKeepsItsHeightAcrossHosts() throws {
+		guard #available(iOS 26.0, *),
+			KeyboardViewController.hasSystemFooter(idiom: UIDevice.current.userInterfaceIdiom, screenSize: UIScreen.main.bounds.size)
+		else { throw XCTSkip("Requires a phone with the system keyboard footer") }
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		for initialHeight: CGFloat in [256, 273] {
+			let controller = TestKeyboard()
+			let root = controller.view!
+			let height = try XCTUnwrap(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" })
+			controller.beginAppearanceTransition(true, animated: false)
+			root.frame = CGRect(x: 0, y: 0, width: 440, height: initialHeight)
+			controller.endAppearanceTransition()
+			root.layoutIfNeeded()
+			let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+			let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" })
+			XCTAssertEqual(height.constant, initialHeight)
+			XCTAssertEqual(strip.frame.minY, initialHeight - 256)
+			XCTAssertEqual(strip.frame.height, 33)
+		}
 	}
 
 	func testHeightDoesNotIncludeTheSystemMarginsTwice() {

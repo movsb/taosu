@@ -13,10 +13,7 @@ struct TaosuApp: App {
 							.onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 					}
 					Section("试一试") {
-						TextField("试试五笔 imde；输入 hello 后按回车", text: $text, axis: .vertical)
-							.accessibilityIdentifier("keyboard-test-input")
-							.autocorrectionDisabled()
-							.textInputAutocapitalization(.never)
+						KeyboardTestInput()
 					}
 					Section {
 						NavigationLink("数据同步") { SyncSettingsView() }
@@ -48,7 +45,56 @@ struct TaosuApp: App {
 		}
 		return text
 	}
-	@State private var text = ""
+}
+
+// Keep the marked range in UIKit. The demo has no model that needs to
+// write the text back while the keyboard is composing its first word.
+private struct KeyboardTestInput: UIViewRepresentable {
+	final class Editor: UITextView, UITextViewDelegate {
+		let prompt = UILabel()
+
+		func textViewDidChange(_ textView: UITextView) {
+			prompt.isHidden = hasText
+			invalidateIntrinsicContentSize()
+		}
+	}
+
+	func makeUIView(context: Context) -> Editor {
+		let editor = Editor()
+		editor.accessibilityIdentifier = "keyboard-test-input"
+		editor.autocorrectionType = .no
+		editor.autocapitalizationType = .none
+		editor.backgroundColor = .clear
+		editor.isScrollEnabled = false
+		editor.textContainerInset = .zero
+		editor.textContainer.lineFragmentPadding = 0
+		editor.font = .preferredFont(forTextStyle: .body)
+		editor.adjustsFontForContentSizeCategory = true
+		editor.delegate = editor
+
+		let prompt = editor.prompt
+		prompt.text = "试试五笔 imde；输入 hello 后按回车"
+		prompt.font = editor.font
+		prompt.adjustsFontForContentSizeCategory = true
+		prompt.textColor = .placeholderText
+		prompt.translatesAutoresizingMaskIntoConstraints = false
+		editor.addSubview(prompt)
+		NSLayoutConstraint.activate([
+			prompt.topAnchor.constraint(equalTo: editor.frameLayoutGuide.topAnchor),
+			prompt.leadingAnchor.constraint(equalTo: editor.frameLayoutGuide.leadingAnchor),
+			prompt.trailingAnchor.constraint(equalTo: editor.frameLayoutGuide.trailingAnchor)
+		])
+		editor.accessibilityHint = prompt.text
+		return editor
+	}
+
+	func updateUIView(_ editor: Editor, context: Context) {}
+
+	func sizeThatFits(_ proposal: ProposedViewSize, uiView: Editor, context: Context) -> CGSize? {
+		guard let width = proposal.width else { return nil }
+		let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+		return CGSize(width: width, height: size.height)
+	}
 }
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {

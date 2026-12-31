@@ -110,9 +110,11 @@ private final class KeyboardKey: UIButton {
 			backgroundColor = isHighlighted ? foreground.withAlphaComponent(0.12)
 				: isSelected ? (dark ? foreground.withAlphaComponent(0.18) : UIColor(white: 1, alpha: 0.7)) : .clear
 		} else {
+			// System key caps are a translucent tint over the keyboard material,
+			// not opaque fills, so the host backdrop remains visible through them.
 			backgroundColor = isHighlighted
-				? (dark ? UIColor(white: 0.42, alpha: 1) : UIColor(white: 0.82, alpha: 1))
-				: (dark ? UIColor(white: 0.28, alpha: 1) : UIColor(white: 1, alpha: 0.96))
+				? (dark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.2))
+				: (dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 1, alpha: 0.8))
 		}
 	}
 }
@@ -282,10 +284,11 @@ class KeyboardViewController: UIInputViewController {
 	private var extraSymbols = false
 	private var deleteTimer: Timer?
 	private var heightConstraint: NSLayoutConstraint?
-	private static var hostBandActive = false
 	private static var lastDocumentIdentifier: UUID?
 	private var compensated = false
 	private var resolvedMode = false
+	private var appeared = false
+	private var measuredHeight: [Int] = []
 	private var updatingText = false
 
 	// needsInputModeSwitchKey is undefined until the proxy is connected. Face ID
@@ -311,7 +314,6 @@ class KeyboardViewController: UIInputViewController {
 		// different backdrop extent than subsequent keyboard switches.
 		view = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
 		view.accessibilityIdentifier = "taosu-keyboard"
-		compensated = Self.hostBandActive
 		let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
 		view.frame.size = CGSize(width: width, height: Self.totalHeight(width: width, showsGlobe: showsGlobeKey, compensated: compensated))
 		updateHeight()
@@ -407,7 +409,6 @@ class KeyboardViewController: UIInputViewController {
 		spaceHint.font = .systemFont(ofSize: 12)
 		spaceHint.textColor = .tertiaryLabel
 		spaceButton.addSubview(spaceHint)
-		refreshAppearance()
 		render()
 	}
 
@@ -478,48 +479,53 @@ class KeyboardViewController: UIInputViewController {
 		}
 	}
 
-	// The host gives no public way to observe its extra band directly: every
-	// extension-side property is identical in both modes. Use the host's first
-	// uncached layout height (216 normal, 226 after switching in) when available;
-	// for cached re-presentations, an unchanged document identifier means the text
-	// field never resigned first responder, i.e. the keyboard was switched.
+	// Start each host at full height. A cached shorter frame belongs to this
+	// host, whereas a process-wide flag can leak across apps and text fields.
 	private func resolveHostModeIfNeeded() {
-		guard !resolvedMode else { return }
+		guard !resolvedMode, canCompensate else { return }
 		let height = view.bounds.height
+		if measuredHeight.count < 10 { measuredHeight.append(Int(height)) }
+		guard appeared else { return }
+		let width = view.bounds.width
+		let compact = Self.contentHeight(width: width, showsGlobe: false)
 		if abs(height - 216) < 0.5 {
-			resolvedMode = true
-			Self.hostBandActive = false
 			compensated = false
-			Self.lastDocumentIdentifier = textDocumentProxy.documentIdentifier
-			updateHeight()
-		} else if abs(height - 226) < 0.5 {
-			resolvedMode = true
-			Self.hostBandActive = canCompensate
-			compensated = canCompensate
-			Self.lastDocumentIdentifier = textDocumentProxy.documentIdentifier
-			updateHeight()
+		} else if abs(height - (compact - 10)) < 0.5 || abs(height - compact) < 0.5 {
+			compensated = true
 		} else if let requested = heightConstraint?.constant, abs(height - requested) < 0.5 {
-			resolvedMode = true
-			let identifier = textDocumentProxy.documentIdentifier
-			if Self.hostBandActive {
-				compensated = canCompensate
-			} else if let last = Self.lastDocumentIdentifier, identifier == last {
-				Self.hostBandActive = canCompensate
-				compensated = canCompensate
-			} else {
-				compensated = false
-			}
-			Self.lastDocumentIdentifier = identifier
-			updateHeight()
+			compensated = Self.lastDocumentIdentifier == textDocumentProxy.documentIdentifier
+		} else {
+			return
 		}
+		resolvedMode = true
+		Self.lastDocumentIdentifier = textDocumentProxy.documentIdentifier
+		updateHeight()
 	}
 
 	override func viewWillAppear(_ animated: Bool) {
 		super.viewWillAppear(animated)
+		// The outgoing keyboard can still be behind our keys during the transition.
+		// Keep UIInputView's own .keyboard material intact underneath this cover.
+		contentView.backgroundColor = UIColor { traits in
+			traits.userInterfaceStyle == .dark
+				? UIColor(white: 0.14, alpha: 1)
+				: UIColor(red: 224/255, green: 226/255, blue: 232/255, alpha: 1)
+		}
+		contentView.isOpaque = true
 		updateHeight()
 		feedback?.hapticsAvailable = hasFullAccess
 		feedback?.refreshSoundSetting()
 		startSync()
+	}
+
+	override func viewDidAppear(_ animated: Bool) {
+		super.viewDidAppear(animated)
+		// The proxy may not have a document identifier during initial layout.
+		appeared = true
+		resolveHostModeIfNeeded()
+		view.setNeedsLayout()
+		contentView.isOpaque = false
+		contentView.backgroundColor = .clear
 	}
 
 	override func viewWillLayoutSubviews() {
@@ -586,7 +592,7 @@ class KeyboardViewController: UIInputViewController {
 		globe.isHidden = !showsGlobeKey
 
 		let candidateMargin: CGFloat = 3
-		let phraseTop = max(candidateMargin, topInset)
+		let phraseTop = canCompensate ? topInset : candidateMargin
 		cancelPhrase.frame = CGRect(x: margin, y: phraseTop, width: 56, height: phraseHeight)
 		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
 		phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
@@ -609,7 +615,7 @@ class KeyboardViewController: UIInputViewController {
 
 	private func perform(_ action: String, key: MobileEngine.Key = .other, text: String = "", index: Int? = nil) {
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
-		view.accessibilityValue = "mode=\(mode) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
+		view.accessibilityValue = "mode=\(mode) initial=\(measuredHeight) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
 		let result: MobileView
 		if action == "key", key == .space, engine.view.total == 0, let first = externalWords.first {
 			result = engine.request("external", text: first)
@@ -716,23 +722,6 @@ class KeyboardViewController: UIInputViewController {
 		view.setNeedsLayout()
 	}
 
-	private func refreshAppearance() {
-		// Keep the system chrome outside the extension. A previous keyboard
-		// can remain visible through the key gaps even after switching ends.
-		view.backgroundColor = .clear
-		view.isOpaque = false
-		contentView.backgroundColor = UIColor { traits in
-			traits.userInterfaceStyle == .dark
-				? UIColor(white: 0.14, alpha: 1)
-				: UIColor(red: 224/255, green: 226/255, blue: 232/255, alpha: 1)
-		}
-		contentView.isOpaque = true
-	}
-	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-		super.traitCollectionDidChange(previousTraitCollection)
-		if isViewLoaded { refreshAppearance() }
-	}
-
 	@objc private func repeatDelete(_ gesture: UILongPressGestureRecognizer) {
 		if gesture.state == .began {
 			stopDeleting()
@@ -760,6 +749,7 @@ class KeyboardViewController: UIInputViewController {
 	}
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
+		appeared = false
 		TaosuSync(nil, nil)
 		stopDeleting()
 		composition.finish(proxy: textDocumentProxy)
