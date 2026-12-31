@@ -388,34 +388,57 @@ final class KeyboardComposition {
 
 private final class CandidateCell: UICollectionViewCell {
 	private let label = UILabel()
+	private let detailLabel = UILabel()
 	private var first = false
 
 	override init(frame: CGRect) {
 		super.init(frame: frame)
 		label.font = .systemFont(ofSize: 20)
 		label.textAlignment = .center
+		label.adjustsFontSizeToFitWidth = true
+		label.minimumScaleFactor = 0.75
+		detailLabel.font = .systemFont(ofSize: 9)
+		detailLabel.textColor = .secondaryLabel
+		detailLabel.textAlignment = .center
+		detailLabel.adjustsFontSizeToFitWidth = true
+		detailLabel.minimumScaleFactor = 0.65
+		detailLabel.lineBreakMode = .byTruncatingMiddle
 		contentView.addSubview(label)
+		contentView.addSubview(detailLabel)
 		contentView.layer.cornerRadius = 10
 		contentView.layer.cornerCurve = .continuous
 	}
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 	override func layoutSubviews() {
 		super.layoutSubviews()
-		label.frame = contentView.bounds.insetBy(dx: 10, dy: 0)
+		if detailLabel.isHidden {
+			label.font = .systemFont(ofSize: 20)
+			label.frame = contentView.bounds.insetBy(dx: 10, dy: 0)
+		} else {
+			label.font = .systemFont(ofSize: 19)
+			let textHeight: CGFloat = 21
+			let detailHeight: CGFloat = 11
+			let top = max(0, (contentView.bounds.height - textHeight - detailHeight) / 2)
+			label.frame = CGRect(x: 6, y: top, width: contentView.bounds.width - 12, height: textHeight)
+			detailLabel.frame = CGRect(x: 6, y: top + textHeight - 1, width: contentView.bounds.width - 12, height: detailHeight)
+		}
 	}
 	override var isHighlighted: Bool { didSet { refreshAppearance() } }
 	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
 		super.traitCollectionDidChange(previousTraitCollection)
 		refreshAppearance()
 	}
-	func configure(text: String, index: Int, external: Bool) {
+	func configure(text: String, detail: String, index: Int, external: Bool, accessibility: String? = nil) {
 		label.textColor = external ? .systemBlue : .label
 		label.text = text
+		detailLabel.text = detail
+		detailLabel.isHidden = detail.isEmpty
 		first = index == 0
 		isAccessibilityElement = true
-		accessibilityLabel = external ? "外部词，" + text : text
+		accessibilityLabel = accessibility ?? (external ? "外部词，" + text : text)
 		accessibilityTraits = .button
 		accessibilityIdentifier = "taosu-candidate-\(index)"
+		setNeedsLayout()
 		refreshAppearance()
 	}
 	private func refreshAppearance() {
@@ -427,6 +450,8 @@ private final class CandidateCell: UICollectionViewCell {
 
 private final class CandidateStrip: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
 	private var words: [String] = []
+	private var details: [String] = []
+	private var labels: [String] = []
 	private var localCount = 0
 	private var code = ""
 	var select: ((Int) -> Void)?
@@ -455,13 +480,17 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 		}
 	}
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-	func update(words: [String], external: [String], code: String) {
+	func update(words: [String], external: [String], code: String, details: [String] = [], labels: [String] = []) {
 		let all = words + external
-		guard all != self.words || code != self.code || localCount != words.count else { return }
-		let appendOnly = self.code == code && words == self.words && !external.isEmpty
+		let paddedDetails = details + Array(repeating: "", count: max(0, all.count - details.count))
+		let paddedLabels = labels + Array(repeating: "", count: max(0, all.count - labels.count))
+		guard all != self.words || paddedDetails != self.details || paddedLabels != self.labels || code != self.code || localCount != words.count else { return }
+		let appendOnly = self.code == code && words == self.words && paddedDetails == self.details && !external.isEmpty
 		localCount = words.count
 		self.code = code
 		self.words = all
+		self.details = paddedDetails
+		self.labels = paddedLabels
 		// A late result extends the list without moving the current scroll position.
 		if !appendOnly { setContentOffset(.zero, animated: false) }
 		reloadData()
@@ -475,12 +504,16 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 	func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { words.count }
 	func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
 		let cell = dequeueReusableCell(withReuseIdentifier: "candidate", for: indexPath) as! CandidateCell
-		cell.configure(text: words[indexPath.item], index: indexPath.item, external: indexPath.item >= localCount)
+		cell.configure(text: words[indexPath.item], detail: details[indexPath.item], index: indexPath.item,
+			external: indexPath.item >= localCount, accessibility: labels[indexPath.item].isEmpty ? nil : labels[indexPath.item])
 		return cell
 	}
 	func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-		let width = (words[indexPath.item] as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 20)]).width
-		return CGSize(width: max(36, ceil(width) + 20), height: max(1, bounds.height))
+		let textWidth = (words[indexPath.item] as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: details[indexPath.item].isEmpty ? 20 : 19)]).width
+		let detailWidth = (details[indexPath.item] as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 9)]).width
+		let width = max(textWidth, detailWidth)
+		let limit: CGFloat = details[indexPath.item].isEmpty ? 0 : 150
+		return CGSize(width: max(36, min(limit > 0 ? limit : .greatestFiniteMagnitude, ceil(width) + 20)), height: max(1, bounds.height))
 	}
 	func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
 		select?(indexPath.item)
@@ -504,14 +537,19 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private let phraseLabel = UILabel()
 	private var cancelPhrase: KeyboardKey!
 	private var savePhrase: KeyboardKey!
-	private var phraseHeight: CGFloat { engine.view.composing ? 40 : 0 }
+	private var phraseHeight: CGFloat { engine.view.composing || engine.view.unicode ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
 	private let externalButton = UIButton(type: .system)
 	var externalIndex: URL? { SharedDictionary.index }
 	private var externalWords: [String] = []
 	private var pendingCode = ""
 	private var lookupTask: Task<Void, Never>?
+	private(set) var unicodeResults: [UnicodeResult] = []
+	private var unicodeQuery = ""
+	private var unicodeLoading = false
+	private var unicodeTask: Task<Void, Never>?
 	private let spaceHint = UILabel()
+	private let commaHint = UILabel()
 	private var letterRows: [[KeyboardKey]] = []
 	private var symbolRows: [[KeyboardKey]] = []
 	private var globe: KeyboardKey!
@@ -583,6 +621,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		candidateBar.select = { [weak self] index in
 			self?.feedback?.keyDown()
 			guard let self else { return }
+			if self.engine.view.unicode {
+				guard self.unicodeResults.indices.contains(index) else { return }
+				self.perform("unicode-commit", text: self.unicodeResults[index].text)
+				return
+			}
 			let offset = index - self.engine.view.total
 			if offset < 0 {
 				self.perform("select-candidate", text: String(index))
@@ -602,8 +645,18 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		contentView.addSubview(errorLabel)
 		phraseLabel.font = .systemFont(ofSize: 17)
 		phraseLabel.lineBreakMode = .byTruncatingHead
+		phraseLabel.adjustsFontSizeToFitWidth = true
+		phraseLabel.minimumScaleFactor = 0.35
 		contentView.addSubview(phraseLabel)
-		cancelPhrase = addKey("取消", style: .plain, size: 16) { [weak self] in self?.perform("discard") }
+		cancelPhrase = addKey("取消", style: .plain, size: 16) { [weak self] in
+			guard let self else { return }
+			if self.engine.view.unicode {
+				self.symbols = false
+				self.extraSymbols = false
+				self.resetShift()
+			}
+			self.perform("discard")
+		}
 		savePhrase = addKey("保存", style: .plain, size: 16) { [weak self] in self?.perform("save") }
 
 		for letters in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
@@ -614,7 +667,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 					if self.shift != .off {
 						if self.shift == .once { self.shift = .off }
 						self.lastShiftTap = 0
-						self.perform("literal", text: value.uppercased())
+						if self.engine.view.unicode {
+							self.perform("key", key: .text, text: value.uppercased())
+						} else {
+							self.perform("literal", text: value.uppercased())
+						}
 						return
 					}
 					self.perform("key", key: .text, text: value)
@@ -636,6 +693,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				return addKey(value) { [weak self] in
 					guard let self else { return }
 					let value = self.symbolValue(for: value)
+					if self.engine.view.unicode {
+						self.perform("key", key: .text, text: Self.unicodeSymbolValue(for: value))
+						return
+					}
 					// Like the system Wubi keyboard, symbols return to letters but digits stay.
 					if !value.allSatisfy({ $0.isNumber }) {
 						self.resetShift()
@@ -660,6 +721,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		layoutButton.sound = .modifier
 		commaButton = addKey("，", size: 20) { [weak self] in
 			guard let self else { return }
+			if self.engine.view.unicode {
+				self.perform("key", key: .text, text: ",")
+				return
+			}
 			if self.symbols {
 				self.resetShift()
 				self.symbols = false
@@ -667,6 +732,16 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			}
 			self.perform("literal", text: "，")
 		}
+		let unicodePress = UILongPressGestureRecognizer(target: self, action: #selector(handleUnicodePress(_:)))
+		unicodePress.minimumPressDuration = 0.45
+		unicodePress.allowableMovement = 24
+		unicodePress.delegate = self
+		commaButton.addGestureRecognizer(unicodePress)
+		commaHint.text = "u"
+		commaHint.font = .systemFont(ofSize: 11)
+		commaHint.textColor = .tertiaryLabel
+		commaHint.isUserInteractionEnabled = false
+		commaButton.addSubview(commaHint)
 		symbolPageButton = addKey("", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
 			if self.symbols {
@@ -685,7 +760,15 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		deleteButton.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(repeatDelete(_:))))
 
 		spaceButton = addKey("", size: 17) { [weak self] in self?.perform("key", key: .space) }
-		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in self?.perform("key", key: .enter) }
+		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in
+			guard let self else { return }
+			if self.engine.view.unicode {
+				guard let first = self.unicodeResults.first else { return }
+				self.perform("unicode-commit", text: first.text)
+				return
+			}
+			self.perform("key", key: .enter)
+		}
 		returnButton.sound = .modifier
 		spaceHint.text = "五"
 		spaceHint.font = .systemFont(ofSize: 12)
@@ -768,9 +851,26 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 	}
 
+	func beginUnicodeSearch() {
+		hideTonePopup()
+		resetShift()
+		symbols = false
+		extraSymbols = false
+		perform("unicode")
+	}
+
+	@objc private func handleUnicodePress(_ gesture: UILongPressGestureRecognizer) {
+		guard gesture.state == .began, !engine.view.composing, !engine.view.unicode else { return }
+		beginUnicodeSearch()
+	}
+
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-		guard let key = gestureRecognizer.view as? KeyboardKey, !key.toneOptions.isEmpty else { return true }
-		return shift == .off && !symbols && !engine.view.composing && !key.isHidden
+		guard let key = gestureRecognizer.view as? KeyboardKey else { return true }
+		if key === commaButton {
+			return !engine.view.composing && !engine.view.unicode && !key.isHidden
+		}
+		guard !key.toneOptions.isEmpty else { return true }
+		return shift == .off && !symbols && !engine.view.composing && !engine.view.unicode && !key.isHidden
 	}
 
 	private func resetShift() {
@@ -973,6 +1073,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let spaceX = commaButton.frame.maxX + gap
 		spaceButton.frame = CGRect(x: spaceX, y: lastY, width: returnButton.frame.minX - gap - spaceX, height: keyHeight)
 		spaceHint.frame = CGRect(x: spaceButton.bounds.width - 20, y: keyHeight - 18, width: 15, height: 15)
+		commaHint.frame = CGRect(x: commaButton.bounds.width - 17, y: keyHeight - 18, width: 12, height: 15)
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
 
@@ -980,7 +1081,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let phraseTop = canCompensate ? topInset : candidateMargin
 		cancelPhrase.frame = CGRect(x: margin, y: phraseTop, width: 56, height: phraseHeight)
 		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
-		phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
+		if engine.view.unicode {
+			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, width - margin * 2), height: phraseHeight)
+		} else {
+			phraseLabel.frame = CGRect(x: 68, y: phraseTop, width: max(0, width - 136), height: phraseHeight)
+		}
 		let candidateTop = phraseTop + phraseHeight
 		let candidateHeight = header - candidateMargin - candidateTop
 		errorLabel.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
@@ -998,14 +1103,34 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		return String(alternate[index])
 	}
 
+	static func unicodeSymbolValue(for value: String) -> String {
+		switch value {
+		case "¥": return "$"
+		case "。": return "."
+		case "，": return ","
+		case "？": return "?"
+		case "！": return "!"
+		case "、": return "/"
+		case "€", "£": return "#"
+		case "·", "…": return "."
+		default: return value
+		}
+	}
+
 	private func perform(_ action: String, key: MobileEngine.Key = .other, text: String = "", index: Int? = nil) {
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
 		view.accessibilityValue = "mode=\(mode) initial=\(measuredHeight) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
+		let wasUnicode = engine.view.unicode
 		let result: MobileView
-		if action == "key", key == .space, engine.view.total == 0, let first = externalWords.first {
+		if action == "key", key == .space, !wasUnicode, engine.view.total == 0, let first = externalWords.first {
 			result = engine.request("external", text: first)
 		} else {
 			result = engine.request(action, key: key, text: text, index: index)
+		}
+		if wasUnicode != result.unicode {
+			symbols = false
+			extraSymbols = false
+			resetShift()
 		}
 		updatingText = true
 		if result.error.isEmpty {
@@ -1031,6 +1156,36 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 	}
 
+	private func resetUnicodeSearch() {
+		unicodeTask?.cancel()
+		unicodeTask = nil
+		unicodeQuery = ""
+		unicodeResults = []
+		unicodeLoading = false
+	}
+
+	private func syncUnicodeSearch(_ query: String) {
+		guard query != unicodeQuery else { return }
+		unicodeTask?.cancel()
+		unicodeTask = nil
+		unicodeQuery = query
+		unicodeResults = []
+		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		unicodeLoading = !trimmed.isEmpty
+		guard !trimmed.isEmpty else { return }
+		unicodeTask = Task { [weak self] in
+			do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return }
+			let results = await Task.detached(priority: .userInitiated) {
+				MobileEngine.unicodeResults(query: query)
+			}.value
+			guard !Task.isCancelled, let self, self.engine.view.unicode, self.unicodeQuery == query else { return }
+			self.unicodeResults = results
+			self.unicodeLoading = false
+			self.unicodeTask = nil
+			self.render()
+		}
+	}
+
 	// Only refresh on a new composition. UIKit also renders for unrelated text
 	// notifications, which must not postpone or restart the three-second delay.
 	private func scheduleLookup(_ code: String) {
@@ -1053,33 +1208,65 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	private func render() {
 		let current = engine.view
-		let active = !current.code.isEmpty
-		phraseLabel.isHidden = !current.composing
-		cancelPhrase.isHidden = !current.composing
-		savePhrase.isHidden = !current.composing
-		savePhrase.isEnabled = current.canSave
-		returnButton.isEnabled = !current.composing || current.canSave
-		for button in [layoutButton, symbolPageButton, commaButton] {
-			button?.isEnabled = !current.composing
+		let unicodeMode = current.unicode
+		if unicodeMode {
+			syncUnicodeSearch(current.query)
+		} else {
+			resetUnicodeSearch()
 		}
-		let draft = current.phrase.isEmpty && !active ? "请输入词语" : current.phrase
-		phraseLabel.text = "造词：" + draft + (active ? "  " + current.code : "")
+		let active = !current.code.isEmpty
+		let editingPhrase = current.composing
+		phraseLabel.isHidden = !(editingPhrase || unicodeMode)
+		phraseLabel.textAlignment = .left
+		cancelPhrase.isHidden = !editingPhrase
+		savePhrase.isHidden = !editingPhrase
+		savePhrase.isEnabled = current.canSave
+		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : (!editingPhrase || current.canSave)
+		for button in [layoutButton, symbolPageButton, commaButton] {
+			button?.isEnabled = !editingPhrase
+		}
 		var message = current.error
-		if message.isEmpty {
-			if current.saved {
-				message = "已添加"
-			} else if current.composing && !active && current.phrase.count >= 2 {
-				message = current.phraseCode.isEmpty ? "无法生成五笔编码" : "五笔：" + current.phraseCode
-			} else if !current.composing && current.code == "z" {
-				message = "z"
+		if unicodeMode {
+			let trimmed = current.query.trimmingCharacters(in: .whitespacesAndNewlines)
+			phraseLabel.lineBreakMode = .byClipping
+			phraseLabel.text = "搜索 Unicode 字符：" + current.query
+			if message.isEmpty {
+				if trimmed.isEmpty {
+					message = "输入名称或码位"
+				} else if trimmed == "+" || trimmed.uppercased() == "U+" || trimmed.lowercased() == "u+" {
+					message = "输入十六进制码位"
+				} else if unicodeLoading {
+					message = "正在搜索…"
+				} else if unicodeResults.isEmpty {
+					message = "没有匹配的字符"
+				}
+			}
+		} else {
+			let draft = current.phrase.isEmpty && !active ? "请输入词语" : current.phrase
+			phraseLabel.lineBreakMode = .byTruncatingHead
+			phraseLabel.text = "造词：" + draft + (active ? "  " + current.code : "")
+			if message.isEmpty {
+				if current.saved {
+					message = "已添加"
+				} else if current.composing && !active && current.phrase.count >= 2 {
+					message = current.phraseCode.isEmpty ? "无法生成五笔编码" : "五笔：" + current.phraseCode
+				} else if !current.composing && current.code == "z" {
+					message = "z"
+				}
 			}
 		}
 		errorLabel.text = message
 		errorLabel.isHidden = message.isEmpty
 		candidateBar.isHidden = !message.isEmpty
-		scheduleLookup(current.composing || symbols || !current.error.isEmpty ? "" : current.code)
-		externalButton.isHidden = externalWords.isEmpty || current.total == 0
-		candidateBar.update(words: current.candidates ?? [], external: externalWords, code: current.code)
+		scheduleLookup(unicodeMode || editingPhrase || symbols || !current.error.isEmpty ? "" : current.code)
+		externalButton.isHidden = unicodeMode || externalWords.isEmpty || current.total == 0
+		if unicodeMode {
+			candidateBar.update(words: unicodeResults.map(\.text), external: [], code: "u:" + current.query,
+				details: unicodeResults.map { $0.codePoints.joined(separator: " ") },
+				labels: unicodeResults.map { "\($0.text)，\($0.name)，\($0.codePoints.joined(separator: " "))" })
+		} else {
+			candidateBar.update(words: current.candidates ?? [], external: externalWords, code: current.code)
+		}
 		let letterValues = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
 		for (rowIndex, row) in letterRows.enumerated() {
 			let letters = Array(letterValues[rowIndex])
@@ -1093,10 +1280,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		for (rowIndex, row) in symbolRows.enumerated() {
 			for (index, key) in row.enumerated() {
 				key.isHidden = !symbols
-				key.setTitle(symbolValue(for: String(Array(symbolValues[rowIndex])[index])), for: .normal)
+				let value = symbolValue(for: String(Array(symbolValues[rowIndex])[index]))
+				key.setTitle(unicodeMode ? Self.unicodeSymbolValue(for: value) : value, for: .normal)
 			}
 		}
-		layoutButton.setTitle(symbols ? "五笔" : "123", for: .normal)
+		layoutButton.setTitle(symbols ? (unicodeMode ? "字母" : "五笔") : "123", for: .normal)
 		if symbols {
 			let title = extraSymbols ? "123" : "#+="
 			symbolPageButton.setImage(nil, for: .normal)
@@ -1110,6 +1298,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			symbolPageButton.accessibilityValue = shift == .locked ? "已锁定" : active ? "单次" : nil
 			symbolPageButton.isSelected = shift == .locked
 		}
+		commaButton.setTitle(unicodeMode ? "," : "，", for: .normal)
+		commaHint.isHidden = unicodeMode
+		spaceHint.isHidden = unicodeMode
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
 		let returnTitle = active ? "原码" : titles[textDocumentProxy.returnKeyType ?? .default] ?? "换行"
@@ -1117,6 +1308,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			returnButton.setImage(nil, for: .normal)
 			returnButton.setTitle("保存", for: .normal)
 			returnButton.accessibilityLabel = "保存"
+		} else if unicodeMode {
+			returnButton.setImage(nil, for: .normal)
+			returnButton.setTitle("确认", for: .normal)
+			returnButton.accessibilityLabel = "确认"
 		} else if active || textDocumentProxy.returnKeyType == nil || textDocumentProxy.returnKeyType == .default {
 			returnButton.icon("return", label: returnTitle)
 		} else {

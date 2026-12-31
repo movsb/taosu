@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"taosu/core"
+	"taosu/core/unicodesearch"
 	"taosu/dicts"
 	"taosu/ios/mobile"
 )
@@ -116,5 +117,22 @@ func TaosuRequest(handle C.uint64_t, action *C.char, key C.int, text *C.char) *C
 
 //export TaosuFree
 func TaosuFree(value *C.char) { C.free(unsafe.Pointer(value)) }
+
+//export TaosuSearchUnicode
+func TaosuSearchUnicode(query *C.char) *C.char {
+	results, err := mobile.SearchUnicode(C.GoString(query))
+	reply := struct {
+		Results []unicodesearch.Result `json:"results"`
+		Error   string                 `json:"error,omitempty"`
+	}{Results: results}
+	if err != nil {
+		reply.Error = err.Error()
+	}
+	data, encodeErr := json.Marshal(reply)
+	if encodeErr != nil {
+		return C.CString(`{"results":[],"error":"查询结果编码失败"}`)
+	}
+	return C.CString(string(data))
+}
 
 func main() {}

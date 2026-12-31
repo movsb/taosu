@@ -10,4 +10,5 @@ void TaosuFree(char *value);
 typedef void (*TaosuProgress)(const char *);
 char *TaosuBuildIndex(const char *directory, const char *path, int download, TaosuProgress progress);
 char *TaosuLookupIndex(const char *path, const char *code);
+char *TaosuSearchUnicode(const char *query);
 #endif

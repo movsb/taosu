@@ -9,9 +9,12 @@ struct MobileView: Decodable {
 	var phrase = ""
 	var phraseCode = ""
 	var saved = false
+	var unicode = false
+	var query = ""
 	var canSave: Bool { composing && code.isEmpty && phrase.count >= 2 }
 	// Keep the command prefix local so entering zm cannot replace a host selection.
-	var hostCode: String { composing || code == "z" ? "" : code }
+	// Unicode search shows its preedit on the keyboard, not in the host document.
+	var hostCode: String { unicode || composing || code == "z" ? "" : code }
 	var handled = false
 	var commit = ""
 	var code = ""
@@ -20,6 +23,12 @@ struct MobileView: Decodable {
 	var page = 0
 	var total = 0
 	var error = ""
+}
+
+struct UnicodeResult: Decodable {
+	let text: String
+	let codePoints: [String]
+	let name: String
 }
 
 final class MobileEngine {
@@ -58,6 +67,21 @@ final class MobileEngine {
 		}
 		return view
 	}
+}
+
+extension MobileEngine {
+	static func unicodeResults(query: String) -> [UnicodeResult] {
+		guard let pointer = TaosuSearchUnicode(query) else { return [] }
+		defer { TaosuFree(pointer) }
+		guard let data = String(cString: pointer).data(using: .utf8),
+			let reply = try? JSONDecoder().decode(UnicodeReply.self, from: data) else { return [] }
+		return reply.results ?? []
+	}
+}
+
+private struct UnicodeReply: Decodable {
+	let results: [UnicodeResult]?
+	let error: String?
 }
 
 #if os(iOS)

@@ -27,6 +27,8 @@ type Response struct {
 	Total      int      `json:"total"`
 	Error      string   `json:"error"`
 	Candidates []string `json:"candidates"`
+	Unicode    bool     `json:"unicode"`
+	Query      string   `json:"query"`
 }
 
 const candidateLimit = 30
@@ -36,6 +38,8 @@ type Engine struct {
 	keyboard  *core.Keyboard
 	composing bool
 	phrase    string
+	unicode   bool
+	query     string
 }
 
 func NewKeyboard(k *core.Keyboard) *Engine {
@@ -71,10 +75,20 @@ func New(lookup core.Lookup) *Engine {
 // Request keeps UI-only actions separate from literal symbol keys. In particular,
 // tapping a number must never select a candidate or turn punctuation into paging.
 func (e *Engine) Request(action string, key core.Key, text string) Response {
-	if action == "discard" || action == "key" && key == core.Escape && e.composing {
+	if action == "discard" || action == "key" && key == core.Escape && (e.composing || e.unicode) {
 		e.engine.Discard()
 		e.composing, e.phrase = false, ""
+		e.unicode, e.query = false, ""
 		return e.response(core.Result{Handled: true}, "")
+	}
+	if action == "unicode" && !e.unicode {
+		if e.composing {
+			return e.response(core.Result{}, "造词中不能搜索字符")
+		}
+		return e.enterUnicode()
+	}
+	if e.unicode {
+		return e.handleUnicode(action, key, text)
 	}
 	if !e.composing && action == "key" && key == core.Text && text == "m" && e.engine.Code() == "z" {
 		e.engine.Discard()
@@ -172,6 +186,64 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 	return e.response(result, "")
 }
 
+func (e *Engine) enterUnicode() Response {
+	result := core.Result{Handled: true}
+	if e.engine.Code() != "" {
+		if len(e.engine.Candidates()) > 0 {
+			result = e.engine.Handle(core.Event{Key: core.Space})
+		}
+		e.engine.Discard()
+		result.Handled = true
+	}
+	e.unicode, e.query = true, ""
+	return e.response(result, "")
+}
+
+func (e *Engine) handleUnicode(action string, key core.Key, text string) Response {
+	addText := func(value string) Response {
+		if !utf8.ValidString(value) || utf8.RuneCountInString(value) != 1 || value[0] < 32 || value[0] > 126 || len(e.query) >= 128 {
+			return e.response(core.Result{}, "查询仅支持 ASCII 字符")
+		}
+		e.query += value
+		return e.response(core.Result{Handled: true}, "")
+	}
+	switch action {
+	case "view":
+	case "unicode-commit":
+		if !utf8.ValidString(text) || text == "" {
+			return e.response(core.Result{}, "无效字符")
+		}
+		e.unicode, e.query = false, ""
+		return e.response(core.Result{Handled: true, Commit: text}, "")
+	case "literal":
+		return addText(text)
+	case "key":
+		switch key {
+		case core.Text:
+			return addText(text)
+		case core.Space:
+			if len(e.query) < 128 {
+				e.query += " "
+			}
+		case core.Backspace:
+			if e.query == "" {
+				e.unicode = false
+			} else {
+				e.query = e.query[:len(e.query)-1]
+			}
+		case core.Escape:
+			e.unicode, e.query = false, ""
+		case core.Enter:
+		default:
+			return e.response(core.Result{Handled: true}, "")
+		}
+		return e.response(core.Result{Handled: true}, "")
+	default:
+		return e.response(core.Result{Handled: true}, "")
+	}
+	return e.response(core.Result{Handled: true}, "")
+}
+
 func (e *Engine) save() Response {
 	if e.engine.Code() != "" {
 		return e.response(core.Result{}, "请先选字")
@@ -192,7 +264,12 @@ func (e *Engine) save() Response {
 func (e *Engine) page() int { return e.engine.Selected() / core.PageSize }
 func (e *Engine) response(result core.Result, message string) Response {
 	values := e.engine.Candidates()
-	r := Response{Handled: result.Handled, Commit: result.Commit, Code: e.engine.Code(), Page: e.page(), Total: len(values), Error: message}
+	r := Response{Handled: result.Handled, Commit: result.Commit, Code: e.engine.Code(), Page: e.page(), Total: len(values), Error: message, Unicode: e.unicode, Query: e.query}
+	if e.unicode {
+		r.Handled, r.Code, r.Page, r.Total = result.Handled, "", 0, 0
+		r.Candidates, r.Rows = nil, nil
+		return r
+	}
 	if e.composing {
 		r.Handled, r.Composing, r.Phrase = true, true, e.phrase
 		if e.keyboard != nil && r.Code == "" {

@@ -3,6 +3,7 @@ package mobile
 import (
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -183,6 +184,108 @@ func TestContinuousCandidatesLimitedTo30(t *testing.T) {
 	r = e.Request("select-candidate", 0, "29")
 	if r.Commit != "29" || r.Code != "" || len(r.Candidates) != 0 {
 		t.Fatalf("点击原分页之外的候选：%+v", r)
+	}
+}
+
+func TestUnicodeMode(t *testing.T) {
+	e := New(func(_ core.Mode, code string) []core.Candidate {
+		if code == "imde" {
+			return []core.Candidate{{Text: "没有"}}
+		}
+		return nil
+	})
+	typeText(e, "imde")
+	r := e.Request("unicode", 0, "")
+	if !r.Unicode || r.Commit != "没有" || r.Query != "" || r.Code != "" || !r.Handled {
+		t.Fatalf("进入 Unicode 搜索前先提交候选：%+v", r)
+	}
+	typeText(e, "Command")
+	r = e.Request("view", 0, "")
+	if !r.Unicode || r.Query != "Command" || r.Total != 0 || len(r.Candidates) != 0 {
+		t.Fatalf("查询输入：%+v", r)
+	}
+	r = e.Request("key", core.Backspace, "")
+	if r.Query != "Comman" {
+		t.Fatalf("退格：%+v", r)
+	}
+	r = e.Request("key", core.Space, "")
+	if r.Query != "Comman " {
+		t.Fatalf("空格：%+v", r)
+	}
+	r = e.Request("literal", 0, "⌘")
+	if r.Error == "" || r.Query != "Comman " {
+		t.Fatalf("拒绝非 ASCII 查询字符：%+v", r)
+	}
+	e.Request("discard", 0, "")
+	e.Request("unicode", 0, "")
+	typeText(e, "1F600")
+	if r = e.Request("view", 0, ""); r.Query != "1F600" {
+		t.Fatalf("码位查询：%+v", r)
+	}
+	r = e.Request("unicode-commit", 0, "😀")
+	if r.Unicode || r.Query != "" || r.Commit != "😀" || !r.Handled {
+		t.Fatalf("提交结果退出搜索：%+v", r)
+	}
+	e.Request("unicode", 0, "")
+	typeText(e, "ab")
+	r = e.Request("key", core.Backspace, "")
+	if !r.Unicode || r.Query != "a" {
+		t.Fatalf("删除查询字符：%+v", r)
+	}
+	r = e.Request("key", core.Backspace, "")
+	if !r.Unicode || r.Query != "" {
+		t.Fatalf("空查询仍保留搜索：%+v", r)
+	}
+	r = e.Request("key", core.Backspace, "")
+	if r.Unicode || r.Query != "" || !r.Handled {
+		t.Fatalf("空查询退格退出搜索：%+v", r)
+	}
+	e.Request("unicode", 0, "")
+	typeText(e, "x")
+	r = e.Request("discard", 0, "")
+	if r.Unicode || r.Query != "" {
+		t.Fatalf("取消搜索：%+v", r)
+	}
+	typeText(e, "zm")
+	r = e.Request("unicode", 0, "")
+	if r.Error == "" || !r.Composing || r.Unicode {
+		t.Fatalf("造词中不进入字符搜索：%+v", r)
+	}
+}
+
+func TestUnicodeSearch(t *testing.T) {
+	for query, want := range map[string]string{
+		"command":            "⌘",
+		"u?command":          "⌘",
+		"1F600":              "😀",
+		"U+1F600":            "😀",
+		"u+1F600":            "😀",
+		"+1F600":             "😀",
+		"woman technologist": "👩‍💻",
+	} {
+		results, err := SearchUnicode(query)
+		if err != nil || len(results) == 0 || results[0].Text != want {
+			t.Fatalf("SearchUnicode(%q) = %+v, %v", query, results, err)
+		}
+	}
+	for _, query := range []string{"", "U+", "U+110000", "U+D800"} {
+		results, err := SearchUnicode(query)
+		if err != nil || len(results) != 0 {
+			t.Fatalf("无效码位查询 %q 应无结果：%+v, %v", query, results, err)
+		}
+	}
+	results, err := SearchUnicode("face")
+	if err != nil || len(results) == 0 || len(results) > candidateLimit {
+		t.Fatalf("搜索数量和限制：%d, %v", len(results), err)
+	}
+	hasName := false
+	for _, result := range results {
+		if result.Text == "😀" || strings.Contains(strings.ToLower(result.Name), "face") {
+			hasName = true
+		}
+	}
+	if !hasName {
+		t.Fatalf("合法码位输入也应继续查询名称：%+v", results)
 	}
 }
 

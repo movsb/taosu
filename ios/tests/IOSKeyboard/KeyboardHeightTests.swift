@@ -68,6 +68,49 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
 	}
 
+	func testUnicodeSearchEntryAndCommit() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		let height = try XCTUnwrap(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" })
+		let initial = height.constant
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		func tap(_ title: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+			key.sendActions(for: .touchUpInside)
+			controller.viewWillLayoutSubviews()
+		}
+		controller.beginUnicodeSearch()
+		controller.viewWillLayoutSubviews()
+		XCTAssertEqual(height.constant, initial + 40)
+		let comma = try XCTUnwrap(keys.first { $0.currentTitle == "," })
+		let label = try XCTUnwrap(content.subviews.compactMap { $0 as? UILabel }.first { $0.text?.hasPrefix("搜索 Unicode 字符：") == true })
+		XCTAssertNil(keys.first { !$0.isHidden && $0.currentTitle == "取消" })
+		XCTAssertEqual(comma.currentTitle, ",")
+		XCTAssertNil(controller.document.marked)
+		XCTAssertEqual(label.text, "搜索 Unicode 字符：")
+		for letter in "command" { try tap(String(letter)) }
+		let deadline = Date().addingTimeInterval(3)
+		while controller.unicodeResults.isEmpty && Date() < deadline {
+			RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+		}
+		XCTAssertEqual(controller.unicodeResults.first?.text, "⌘")
+		XCTAssertEqual(label.text, "搜索 Unicode 字符：command")
+		XCTAssertNil(controller.document.marked)
+		let confirm = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "确认" })
+		XCTAssertTrue(confirm.isEnabled)
+		try tap("确认")
+		XCTAssertEqual(controller.document.committed, "⌘")
+		XCTAssertNil(controller.document.marked)
+		XCTAssertEqual(height.constant, initial)
+		XCTAssertEqual(comma.currentTitle, "，")
+	}
+
 	func testShiftInputsUppercaseOnceAndDoubleTapLocks() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()

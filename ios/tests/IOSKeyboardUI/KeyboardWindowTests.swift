@@ -350,6 +350,33 @@ final class KeyboardWindowTests: XCTestCase {
 		XCTAssertEqual(field.value as? String, "1[/")
 	}
 
+	func testUnicodeSearchLongPress() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		let keyboard = app.otherElements["taosu-keyboard"]
+		if !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		let comma = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "，")).firstMatch
+		XCTAssertTrue(comma.waitForExistence(timeout: 2), app.debugDescription)
+		comma.press(forDuration: 0.7)
+		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 2), app.debugDescription)
+		XCTAssertFalse(app.buttons["取消"].exists)
+		for letter in "command" { app.buttons[String(letter)].tap() }
+		let result = app.descendants(matching: .any).matching(identifier: "taosu-candidate-0").firstMatch
+		XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+		XCTAssertTrue(result.label.contains("⌘"), result.label)
+		XCTAssertTrue(result.label.contains("U+2318"), result.label)
+		result.tap()
+		let predicate = NSPredicate(format: "value == %@", "⌘")
+		expectation(for: predicate, evaluatedWith: field)
+		waitForExpectations(timeout: 4)
+		XCTAssertTrue(app.buttons["，"].waitForExistence(timeout: 2), app.debugDescription)
+		capture("长按逗号搜索 Unicode 字符", app: app)
+	}
+
 	func testVowelLongPressToneMarks() {
 		continueAfterFailure = false
 		let app = XCUIApplication()
