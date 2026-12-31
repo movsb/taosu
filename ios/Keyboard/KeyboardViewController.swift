@@ -73,16 +73,14 @@ private final class KeyboardKey: UIButton {
 		titleLabel?.minimumScaleFactor = 0.65
 		layer.cornerRadius = 10
 		layer.cornerCurve = .continuous
+		// System keyboard feedback is immediate on touch down; the character
+		// itself is committed on touch up.
+		addAction(UIAction { [weak self] _ in self?.onTouchDown?() }, for: .touchDown)
 		addAction(UIAction { _ in action() }, for: .touchUpInside)
 		refreshAppearance()
 	}
 
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-	override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-		let tracking = super.beginTracking(touch, with: event)
-		if tracking { onTouchDown?() }
-		return tracking
-	}
 	override var isHighlighted: Bool { didSet { refreshAppearance() } }
 	override var isEnabled: Bool { didSet { refreshAppearance() } }
 	override var isSelected: Bool { didSet { refreshAppearance() } }
@@ -374,6 +372,11 @@ class KeyboardViewController: UIInputViewController {
 				return addKey(value) { [weak self] in
 					guard let self else { return }
 					let value = self.symbolValue(for: value)
+					// Like the system Wubi keyboard, symbols return to letters but digits stay.
+					if !value.allSatisfy({ $0.isNumber }) {
+						self.symbols = false
+						self.extraSymbols = false
+					}
 					self.perform("literal", text: value)
 				}
 			})
@@ -389,7 +392,14 @@ class KeyboardViewController: UIInputViewController {
 			self.render()
 		}
 		layoutButton.sound = .modifier
-		commaButton = addKey("，", size: 20) { [weak self] in self?.perform("literal", text: "，") }
+		commaButton = addKey("，", size: 20) { [weak self] in
+			guard let self else { return }
+			if self.symbols {
+				self.symbols = false
+				self.extraSymbols = false
+			}
+			self.perform("literal", text: "，")
+		}
 		symbolPageButton = addKey("#+=", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
 			if self.symbols { self.extraSymbols.toggle() }
