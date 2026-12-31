@@ -198,38 +198,29 @@ final class KeyboardHeightTests: XCTestCase {
 			let label = try XCTUnwrap(popup.subviews.compactMap { $0 as? UILabel }.first { $0.accessibilityIdentifier == "taosu-tone-option-\(defaultIndex)" })
 			XCTAssertTrue(label.accessibilityTraits.contains(.selected))
 		}
-		// Top-row keys have only 53pt above them inside view.bounds: the bar keeps
-		// a 4pt top margin so its corners and shadow never touch the clip edge or
-		// the host seam at the extension's top.
+		// Every row uses the same fixed height and padding; no row is special.
+		XCTAssertEqual(TonePopupView.bodyHeight, 46.5, accuracy: 0.01)
+		XCTAssertEqual(TonePopupView.verticalPadding, 6)
+		XCTAssertEqual(TonePopupView.cellHeight, 34.5, accuracy: 0.01)
+		XCTAssertEqual(TonePopupView.boxCornerRadius, 8)
 		let topRowFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 53,
+			defaultIndex: 0, count: 4, containerWidth: 440)
+		let lowerFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 300,
 			defaultIndex: 0, count: 4, containerWidth: 440)
 		XCTAssertEqual(topRowFrame.minY, 4, accuracy: 0.01)
 		XCTAssertEqual(topRowFrame.maxY, 50.5, accuracy: 0.01)
-		XCTAssertLessThan(topRowFrame.maxY, 53)
-		XCTAssertEqual(topRowFrame.width, TonePopupView.width(count: 4))
-		XCTAssertEqual(TonePopupView.bodyHeight, 46.5, accuracy: 0.01)
-		let topPopup = TonePopupView(options: ["ā", "á", "ǎ", "à"], maxHeight: 50.5)
-		XCTAssertEqual(topPopup.bodyHeight, 46.5, accuracy: 0.01)
-		XCTAssertEqual(topPopup.verticalPadding, 6, accuracy: 0.01)
-		XCTAssertGreaterThan(topPopup.optionHeight, 30)
-		// Every row uses the same unified compact size as the top row.
-		let lowerFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 300,
-			defaultIndex: 0, count: 4, containerWidth: 440)
-		XCTAssertEqual(lowerFrame.height, 46.5, accuracy: 0.01)
 		XCTAssertEqual(lowerFrame.maxY, 297.5, accuracy: 0.01)
-		let lowerPopup = TonePopupView(options: ["ā", "á", "ǎ", "à"], maxHeight: 300 - TonePopupView.keyGap)
-		XCTAssertEqual(lowerPopup.bodyHeight, 46.5, accuracy: 0.01)
-		XCTAssertEqual(lowerPopup.verticalPadding, topPopup.verticalPadding, accuracy: 0.01)
-		XCTAssertEqual(lowerPopup.optionHeight, topPopup.optionHeight, accuracy: 0.01)
-		XCTAssertEqual(lowerPopup.boxCornerRadius, topPopup.boxCornerRadius, accuracy: 0.01)
-		XCTAssertEqual(lowerPopup.bodyCornerRadius, topPopup.bodyCornerRadius, accuracy: 0.01)
-		// Compensated hosts only leave 36pt above the first row; the bar still
-		// stays inside bounds and above the keys.
+		XCTAssertEqual(topRowFrame.height, lowerFrame.height)
+		XCTAssertEqual(topRowFrame.height, TonePopupView.bodyHeight)
+		XCTAssertEqual(topRowFrame.width, TonePopupView.width(count: 4))
+		// Compensated hosts only leave 36pt above the first row: the bar keeps
+		// the same height, sits at y = 0 and stays above all key glyphs.
 		let compactFrame = KeyboardViewController.tonePopupFrame(keyMidX: 220, keyMinY: 36,
 			defaultIndex: 0, count: 4, containerWidth: 440)
 		XCTAssertEqual(compactFrame.minY, 0)
-		XCTAssertLessThanOrEqual(compactFrame.maxY, 36)
-		XCTAssertGreaterThan(compactFrame.height, 20)
+		XCTAssertEqual(compactFrame.maxY, 46.5, accuracy: 0.01)
+		XCTAssertEqual(compactFrame.height, lowerFrame.height)
+		XCTAssertLessThan(compactFrame.maxY, 49.67, "底边应高于首排字母最高点 i 的 674.67 - 625")
 		// Screen-edge clamping keeps the whole bar on screen.
 		let edgeFrame = KeyboardViewController.tonePopupFrame(keyMidX: 8, keyMinY: 300, defaultIndex: 0, count: 4, containerWidth: 440)
 		XCTAssertGreaterThanOrEqual(edgeFrame.minX, 4)

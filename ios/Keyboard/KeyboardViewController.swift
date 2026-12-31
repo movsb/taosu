@@ -124,20 +124,17 @@ private final class KeyboardKey: UIButton {
 // Long-press callout for pinyin tone vowels, styled after the system keyboard.
 final class TonePopupView: UIView {
 	// Matches the system keyboard's 124px (@3x) cell pitch and gray selection
-	// box, using one unified compact bar height for every row (6pt vertical
-	// padding, 34.5pt cell) so it stays inside the extension's bounds without
-	// clipping or covering key caps even on the top key row.
+	// box, using one unified compact bar size for every row (6pt vertical
+	// padding, 34.5pt cell) so all rows share the same height and padding.
 	static let cellWidth: CGFloat = 124.0 / 3.0
 	static let cellHeight: CGFloat = 103.5 / 3.0
 	static let padding: CGFloat = 10
-	static let bodyHeight: CGFloat = cellHeight + 6 * 2
+	static let verticalPadding: CGFloat = 6
+	static let bodyHeight: CGFloat = cellHeight + verticalPadding * 2
 	static let keyGap: CGFloat = 2.5
+	static let boxCornerRadius: CGFloat = 8
+	static let bodyCornerRadius: CGFloat = min(18, bodyHeight * 0.28)
 	let options: [String]
-	let verticalPadding: CGFloat
-	let optionHeight: CGFloat
-	let bodyHeight: CGFloat
-	let boxCornerRadius: CGFloat
-	let bodyCornerRadius: CGFloat
 	var selectedIndex = -1 {
 		didSet {
 			guard oldValue != selectedIndex else { return }
@@ -150,14 +147,6 @@ final class TonePopupView: UIView {
 		CGFloat(count) * cellWidth + padding * 2
 	}
 
-	static func metrics(maxHeight: CGFloat) -> (padding: CGFloat, cellHeight: CGFloat, bodyHeight: CGFloat) {
-		guard maxHeight < bodyHeight else { return (6, cellHeight, bodyHeight) }
-		let height = max(1, maxHeight)
-		let vpad = max(2, min(6, (height - 28) / 2))
-		let cell = max(1, height - vpad * 2)
-		return (vpad, cell, vpad * 2 + cell)
-	}
-
 	// Like the system keyboard: a/e/v highlight the first tone, while u/i/o
 	// highlight the fourth tone so releasing in place types it immediately.
 	static func defaultSelectedIndex(for letter: String, count: Int) -> Int {
@@ -165,27 +154,20 @@ final class TonePopupView: UIView {
 		return letter == "u" || letter == "i" || letter == "o" ? count - 1 : 0
 	}
 
-	init(options: [String], maxHeight: CGFloat = TonePopupView.bodyHeight) {
-		let size = Self.metrics(maxHeight: maxHeight)
+	init(options: [String]) {
 		self.options = options
-		self.verticalPadding = size.padding
-		self.optionHeight = size.cellHeight
-		self.bodyHeight = size.bodyHeight
-		self.boxCornerRadius = min(8, size.cellHeight * 0.28)
-		self.bodyCornerRadius = min(18, size.bodyHeight * 0.28)
 		super.init(frame: .zero)
 		backgroundColor = .clear
 		isOpaque = false
 		isUserInteractionEnabled = false
 		accessibilityIdentifier = "taosu-tone-popup"
-		layer.shadowColor = UIColor.black.cgColor
 		// Small downward-biased shadow: its top spread (radius - offset = 2pt)
-		// stays inside the 4pt top margin of the top-row bar and never reaches
-		// the host seam at the extension's top edge.
+		// stays inside the top-row bar's margin and never reaches the host seam.
+		layer.shadowColor = UIColor.black.cgColor
 		layer.shadowOpacity = 0.22
 		layer.shadowRadius = 4
 		layer.shadowOffset = CGSize(width: 0, height: 2)
-		let fontSize = max(14, min(24, size.cellHeight * 0.72))
+		let fontSize: CGFloat = 24
 		for (index, option) in options.enumerated() {
 			let label = UILabel()
 			label.text = option
@@ -207,14 +189,14 @@ final class TonePopupView: UIView {
 	override func layoutSubviews() {
 		super.layoutSubviews()
 		for (index, label) in labels.enumerated() {
-			label.frame = CGRect(x: Self.padding + CGFloat(index) * Self.cellWidth, y: verticalPadding,
-				width: Self.cellWidth, height: optionHeight)
+			label.frame = CGRect(x: Self.padding + CGFloat(index) * Self.cellWidth, y: Self.verticalPadding,
+				width: Self.cellWidth, height: Self.cellHeight)
 		}
 		updateShadow()
 	}
 
 	override func draw(_ rect: CGRect) {
-		let body = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: bounds.width, height: bodyHeight), cornerRadius: bodyCornerRadius)
+		let body = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: bounds.width, height: Self.bodyHeight), cornerRadius: Self.bodyCornerRadius)
 		let color = UIColor { traits in
 			traits.userInterfaceStyle == .dark ? UIColor(white: 0.29, alpha: 1) : UIColor(white: 1, alpha: 1)
 		}.resolvedColor(with: traitCollection)
@@ -227,15 +209,15 @@ final class TonePopupView: UIView {
 		// UILabel.backgroundColor: at non-integer pixel heights (34.5pt) the
 		// label's composited corner mask produces a dark 1px line along its top.
 		guard options.indices.contains(selectedIndex) else { return }
-		let box = CGRect(x: Self.padding + CGFloat(selectedIndex) * Self.cellWidth, y: verticalPadding,
-			width: Self.cellWidth, height: optionHeight)
+		let box = CGRect(x: Self.padding + CGFloat(selectedIndex) * Self.cellWidth, y: Self.verticalPadding,
+			width: Self.cellWidth, height: Self.cellHeight)
 		let boxColor = UIColor { traits in
 			traits.userInterfaceStyle == .dark
 				? UIColor(white: 1, alpha: 0.24)
 				: UIColor(red: 228 / 255, green: 228 / 255, blue: 230 / 255, alpha: 1)
 		}.resolvedColor(with: traitCollection)
 		boxColor.setFill()
-		UIBezierPath(roundedRect: box, cornerRadius: boxCornerRadius).fill()
+		UIBezierPath(roundedRect: box, cornerRadius: Self.boxCornerRadius).fill()
 	}
 
 	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -254,8 +236,8 @@ final class TonePopupView: UIView {
 	}
 
 	private func updateShadow() {
-		let body = CGRect(x: 0, y: 0, width: bounds.width, height: bodyHeight)
-		layer.shadowPath = UIBezierPath(roundedRect: body, cornerRadius: bodyCornerRadius).cgPath
+		let body = CGRect(x: 0, y: 0, width: bounds.width, height: Self.bodyHeight)
+		layer.shadowPath = UIBezierPath(roundedRect: body, cornerRadius: Self.bodyCornerRadius).cgPath
 	}
 
 	private func refreshOptions() {
@@ -612,7 +594,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	static func tonePopupFrame(keyMidX: CGFloat, keyMinY: CGFloat, defaultIndex: Int, count: Int, containerWidth: CGFloat) -> CGRect {
 		let width = TonePopupView.width(count: count)
-		let height = TonePopupView.metrics(maxHeight: max(1, keyMinY - TonePopupView.keyGap)).bodyHeight
+		let height = TonePopupView.bodyHeight
 		// Center the default highlighted cell on the pressed key, like iOS: a/e/v
 		// extend to the right of the key and u/i/o extend to the left.
 		let idealX = keyMidX - TonePopupView.padding - (CGFloat(defaultIndex) + 0.5) * TonePopupView.cellWidth
@@ -623,10 +605,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		} else {
 			x = 0
 		}
-		// Keep the whole bar inside view.bounds so the host's remote layer never
-		// clips its top corners or padding. Rows 1-2 sit just above the key; on
-		// the top key row the bar starts at y = 0 and shrinks vertically to fit
-		// in the space above the key caps.
+		// Every row uses the same height. Rows 1-2 sit just above the key; on
+		// the top row the bar starts at y = 0 in compensated hosts (where the
+		// extension view is 17pt shorter) and stays inside view.bounds without
+		// clipping or covering the key glyphs.
 		let y = max(0, keyMinY - height - TonePopupView.keyGap)
 		return CGRect(x: x, y: y, width: width, height: height)
 	}
@@ -636,7 +618,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let options = key.toneOptions
 		guard !options.isEmpty, contentView.bounds.width > 0 else { return }
 		let defaultIndex = TonePopupView.defaultSelectedIndex(for: key.currentTitle ?? "", count: options.count)
-		let popup = TonePopupView(options: options, maxHeight: max(1, key.frame.minY - TonePopupView.keyGap))
+		let popup = TonePopupView(options: options)
 		popup.frame = Self.tonePopupFrame(keyMidX: key.frame.midX, keyMinY: key.frame.minY,
 			defaultIndex: defaultIndex, count: options.count, containerWidth: contentView.bounds.width)
 		popup.selectedIndex = defaultIndex
