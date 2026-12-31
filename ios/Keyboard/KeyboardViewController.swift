@@ -494,6 +494,7 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 	private var labels: [String] = []
 	private var localCount = 0
 	private var code = ""
+	var rowHeight: CGFloat = 33
 	var select: ((Int) -> Void)?
 
 	init() {
@@ -505,7 +506,9 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 		dataSource = self
 		delegate = self
 		register(CandidateCell.self, forCellWithReuseIdentifier: "candidate")
-		backgroundColor = .clear
+		// Touch routing in the keyboard host only follows rendered pixels; a
+		// 1/255 alpha keeps the whole candidate area draggable without showing.
+		backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
 		showsHorizontalScrollIndicator = false
 		contentInsetAdjustmentBehavior = .never
 		isPagingEnabled = false
@@ -553,7 +556,7 @@ private final class CandidateStrip: UICollectionView, UICollectionViewDataSource
 		let detailWidth = (details[indexPath.item] as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 9)]).width
 		let width = max(textWidth, detailWidth)
 		let limit: CGFloat = details[indexPath.item].isEmpty ? 0 : 150
-		return CGSize(width: max(36, min(limit > 0 ? limit : .greatestFiniteMagnitude, ceil(width) + 20)), height: max(1, bounds.height))
+		return CGSize(width: max(36, min(limit > 0 ? limit : .greatestFiniteMagnitude, ceil(width) + 20)), height: max(1, rowHeight))
 	}
 	func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
 		select?(indexPath.item)
@@ -578,7 +581,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var savePhrase: KeyboardKey!
 	private var phraseHeight: CGFloat { engine.view.composing || engine.view.unicode ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
-	private let externalButton = UIButton(type: .system)
 	var externalIndex: URL? { SharedDictionary.index }
 	private var externalWords: [String] = []
 	private var pendingCode = ""
@@ -703,11 +705,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			}
 		}
 		contentView.addSubview(candidateBar)
-		externalButton.setTitle("外词", for: .normal)
-		externalButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
-		externalButton.accessibilityLabel = "跳到外部候选"
-		externalButton.addAction(UIAction { [weak self] _ in self?.candidateBar.showExternal() }, for: .touchUpInside)
-		contentView.addSubview(externalButton)
 		errorLabel.font = .systemFont(ofSize: 13)
 		errorLabel.textColor = .secondaryLabel
 		errorLabel.isHidden = true
@@ -1225,7 +1222,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let modern: Bool
 		if #available(iOS 26.0, *) { modern = true } else { modern = false }
 		let rowGap: CGFloat = landscape ? 7 : modern ? 11 : 10
-		let header: CGFloat = (landscape ? 32 : modern ? 36 + topInset : 46) + phraseHeight
+		let header: CGFloat = (landscape ? 32 : modern ? 38 + topInset : 46) + phraseHeight
+		let candidateMargin: CGFloat = 3
+		let phraseTop = canCompensate ? topInset : candidateMargin
+		let candidateBottomGap: CGFloat = canCompensate ? 8 : candidateMargin
 		let bottomInset: CGFloat = 7
 		let footer: CGFloat = showsGlobeKey ? (landscape ? 30 : 40) : 0
 		// Use the allocated content area for keys; the requested height above
@@ -1307,8 +1307,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let spaceCap = spaceButton.bounds.inset(by: spaceButton.capInsets)
 		spaceHint.frame = CGRect(x: spaceCap.maxX - 20, y: spaceCap.maxY - 18, width: 15, height: 15)
 
-		let candidateMargin: CGFloat = 3
-		let phraseTop = canCompensate ? topInset : candidateMargin
 		savePhrase.frame = CGRect(x: width - margin - 56, y: phraseTop, width: 56, height: phraseHeight)
 		if engine.view.unicode {
 			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, width - margin * 2), height: phraseHeight)
@@ -1318,12 +1316,17 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			phraseLabel.frame = CGRect(x: margin, y: phraseTop, width: max(0, width - margin * 2), height: phraseHeight)
 		}
 		let candidateTop = phraseTop + phraseHeight
-		let candidateHeight = header - candidateMargin - candidateTop
+		let candidateHeight = header - candidateBottomGap - candidateTop
 		errorLabel.frame = CGRect(x: margin, y: candidateTop, width: width - margin * 2, height: candidateHeight)
-		let shortcut: CGFloat = externalButton.isHidden ? 0 : 46
-		externalButton.frame = CGRect(x: width - margin - shortcut, y: candidateTop, width: shortcut, height: candidateHeight)
-		candidateBar.frame = CGRect(x: margin, y: candidateTop, width: max(0, width - margin * 2 - shortcut), height: candidateHeight)
-		candidateBar.collectionViewLayout.invalidateLayout()
+		// Extend the collection view over the whole header so touches in the
+		// blank margins above, below and beside the candidates also scroll.
+		candidateBar.rowHeight = candidateHeight
+		if let layout = candidateBar.collectionViewLayout as? UICollectionViewFlowLayout {
+			let bottom = max(0, header - candidateTop - candidateHeight)
+			layout.sectionInset = UIEdgeInsets(top: candidateTop, left: margin, bottom: bottom, right: margin)
+			layout.invalidateLayout()
+		}
+		candidateBar.frame = CGRect(x: 0, y: 0, width: width, height: header)
 		if emojiPanel != nil {
 			emojiPanel.frame = contentView.bounds
 		}
@@ -1481,7 +1484,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			} else {
 				emojiPanel.isHidden = false
 				candidateBar.isHidden = true
-				externalButton.isHidden = true
 				errorLabel.isHidden = true
 				phraseLabel.isHidden = true
 				savePhrase.isHidden = true
@@ -1552,7 +1554,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		errorLabel.isHidden = message.isEmpty
 		candidateBar.isHidden = !message.isEmpty
 		scheduleLookup(unicodeMode || editingPhrase || symbols || !current.error.isEmpty ? "" : current.code)
-		externalButton.isHidden = unicodeMode || externalWords.isEmpty || current.total == 0
 		if unicodeMode {
 			candidateBar.update(words: unicodeResults.map(\.text), external: [], code: "u:" + current.query,
 				details: unicodeResults.map { $0.codePoints.joined(separator: " ") },

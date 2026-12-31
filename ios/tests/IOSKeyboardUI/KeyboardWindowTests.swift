@@ -89,7 +89,7 @@ final class KeyboardWindowTests: XCTestCase {
 		selectTaosu(in: app)
 		let initialHeight = keyboard.frame.height
 		let initialHostHeight = hostHeight(in: app)
-		XCTAssertEqual(app.buttons["q"].frame.minY, nativeFirstKeyTop, accuracy: 3, "第一排按键应与系统位置一致，顶部不应多一截空白")
+		XCTAssertEqual(app.buttons["q"].frame.minY, nativeFirstKeyTop, accuracy: 3, "第一排按键应与系统位置一致")
 		XCTAssertEqual(initialHostHeight, nativeHostHeight, accuracy: 1, "总高度应与同一模拟器的系统键盘一致")
 		let enter = app.buttons["换行"]
 		XCTAssertTrue(enter.exists)
@@ -158,7 +158,7 @@ final class KeyboardWindowTests: XCTestCase {
 			let measured = try candidateSpacing(app, name)
 			if #available(iOS 26.0, *) {
 				XCTAssertEqual(measured.candidate.minY - (app.frame.maxY - measured.host), 17, accuracy: 1, "\(name) 顶部留白")
-				XCTAssertEqual(measured.candidate.height, 33, accuracy: 1, "\(name) 候选行高度")
+				XCTAssertEqual(measured.candidate.height, 30, accuracy: 1, "\(name) 候选行高度")
 			}
 			if let baseline {
 				XCTAssertEqual(measured.candidate.minY, baseline.candidate.minY, accuracy: 1, "\(name) 候选栏顶部位置变化")

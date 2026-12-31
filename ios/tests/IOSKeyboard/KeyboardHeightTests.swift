@@ -634,10 +634,12 @@ final class KeyboardHeightTests: XCTestCase {
 			controller.endAppearanceTransition()
 			root.layoutIfNeeded()
 			let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
-			let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" })
+			let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" } as? UICollectionView)
 			XCTAssertEqual(height.constant, initialHeight)
-			XCTAssertEqual(strip.frame.minY, initialHeight - 256)
-			XCTAssertEqual(strip.frame.height, 33)
+			let layout = try XCTUnwrap(strip.collectionViewLayout as? UICollectionViewFlowLayout)
+			XCTAssertEqual(strip.frame.minY, 0)
+			XCTAssertEqual(strip.frame.height, initialHeight == 273 ? 55 : 38)
+			XCTAssertEqual(layout.sectionInset.top, initialHeight == 273 ? 17 : 0)
 		}
 	}
 
@@ -763,7 +765,6 @@ final class ExternalCandidateTests: XCTestCase {
 		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
 		let keys = content.subviews.compactMap { $0 as? UIButton }
 		let bar = try XCTUnwrap(content.subviews.compactMap { $0 as? UICollectionView }.first)
-		let shortcut = try XCTUnwrap(keys.first { $0.currentTitle == "外词" })
 		func tap(_ name: String) throws {
 			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == name })
 			key.sendActions(for: .touchUpInside)
@@ -781,19 +782,15 @@ final class ExternalCandidateTests: XCTestCase {
 		try data.write(to: controller.path)
 		for letter in "imde" { try tap(String(letter)) }
 		let local = bar.numberOfItems(inSection: 0)
-		XCTAssertTrue(shortcut.isHidden)
 		RunLoop.main.run(until: Date().addingTimeInterval(1))
 		try tap("a")
 		RunLoop.main.run(until: Date().addingTimeInterval(2.5))
-		XCTAssertTrue(shortcut.isHidden)
 		controller.textWillChange(nil)
 		for letter in "imde" { try tap(String(letter)) }
 		RunLoop.main.run(until: Date().addingTimeInterval(3.6))
-		XCTAssertFalse(shortcut.isHidden)
 		XCTAssertEqual(bar.numberOfItems(inSection: 0), local + 1)
 		XCTAssertEqual(controller.document.marked, "imde")
 		controller.viewWillDisappear(false)
-		XCTAssertTrue(shortcut.isHidden)
 	}
 
 }
