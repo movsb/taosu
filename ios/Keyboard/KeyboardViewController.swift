@@ -615,6 +615,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var measuredHeight: [Int] = []
 	private var updatingText = false
 
+	// Keys along the left/right screen edges otherwise wait for the system
+	// back-swipe gesture to fail before receiving touches, which feels like a
+	// half-second hold and can commit a character without a pressed state.
+	override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right] }
+
 	// needsInputModeSwitchKey is undefined until the proxy is connected. Face ID
 	// phones always have the system globe/dictation footer. Resolve that from
 	// the phone screen before the very first measurement, not from proxy timing.
@@ -645,6 +650,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	override func viewDidLoad() {
 		super.viewDidLoad()
+		setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
 		// Keyboard extensions may produce haptics only with open access; the
 		// system still decides using the Haptics and Vibration preferences.
 		feedback = KeyboardFeedback(hapticsAvailable: hasFullAccess)
@@ -1051,6 +1057,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		feedback?.refreshSoundSetting()
 		refreshPeriodShortcutSetting()
 		startSync()
+		setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+		disableEdgeGestureDelays()
 	}
 
 	override func viewDidAppear(_ animated: Bool) {
@@ -1061,6 +1069,38 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		view.setNeedsLayout()
 		contentView.isOpaque = false
 		contentView.backgroundColor = .clear
+		setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+		disableEdgeGestureDelays()
+	}
+
+	// Walk only the views above the keyboard so the keyboard's own long-press
+	// and scrolling recognizers keep their normal touch cancellation behavior.
+	func disableEdgeGestureDelays() {
+		var visited = Set<ObjectIdentifier>()
+		var current = view.superview
+		while let target = current, visited.insert(ObjectIdentifier(target)).inserted {
+			disableEdgeGestureDelays(in: target)
+			if target === view.window { break }
+			current = target.superview
+		}
+		if let window = view.window, visited.insert(ObjectIdentifier(window)).inserted {
+			disableEdgeGestureDelays(in: window)
+			if let root = window.rootViewController?.view, visited.insert(ObjectIdentifier(root)).inserted {
+				disableEdgeGestureDelays(in: root)
+			}
+		}
+	}
+
+	private func disableEdgeGestureDelays(in target: UIView) {
+		for gesture in target.gestureRecognizers ?? [] {
+			if gesture is UIScreenEdgePanGestureRecognizer {
+				gesture.isEnabled = false
+			} else {
+				gesture.delaysTouchesBegan = false
+				gesture.delaysTouchesEnded = false
+				gesture.cancelsTouchesInView = false
+			}
+		}
 	}
 
 	override func viewWillLayoutSubviews() {

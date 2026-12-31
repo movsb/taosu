@@ -183,6 +183,38 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.marked, "d")
 	}
 
+	func testEdgeGesturesDoNotDelayKeyboardTouches() throws {
+		let controller = KeyboardViewController()
+		controller.loadViewIfNeeded()
+		XCTAssertTrue(controller.preferredScreenEdgesDeferringSystemGestures.contains(.left))
+		XCTAssertTrue(controller.preferredScreenEdgesDeferringSystemGestures.contains(.right))
+
+		let parent = UIView()
+		let edge = UIScreenEdgePanGestureRecognizer(target: nil, action: nil)
+		edge.edges = .left
+		parent.addGestureRecognizer(edge)
+		let pan = UIPanGestureRecognizer(target: nil, action: nil)
+		pan.delaysTouchesBegan = true
+		pan.delaysTouchesEnded = true
+		pan.cancelsTouchesInView = true
+		parent.addGestureRecognizer(pan)
+		parent.addSubview(controller.view)
+
+		// Own keyboard gestures must keep their cancellation behavior.
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let ownGesture = try XCTUnwrap(content.subviews.compactMap { $0 as? UIButton }
+			.flatMap { $0.gestureRecognizers ?? [] }
+			.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+		XCTAssertTrue(ownGesture.cancelsTouchesInView)
+
+		controller.disableEdgeGestureDelays()
+		XCTAssertFalse(edge.isEnabled)
+		XCTAssertFalse(pan.delaysTouchesBegan)
+		XCTAssertFalse(pan.delaysTouchesEnded)
+		XCTAssertFalse(pan.cancelsTouchesInView)
+		XCTAssertTrue(ownGesture.cancelsTouchesInView)
+	}
+
 	func testSymbolPagesMatchSystemWubi() throws {
 		XCTAssertEqual(KeyboardViewController.symbolPages.count, 2)
 		XCTAssertEqual(KeyboardViewController.symbolPages[0].map { $0.joined() },
