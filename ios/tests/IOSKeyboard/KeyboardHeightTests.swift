@@ -279,6 +279,45 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertLessThanOrEqual(edgeFrame.maxX, 436)
 	}
 
+	func testKeyHitAreasFillAdjacentGaps() throws {
+		let controller = KeyboardViewController()
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		root.frame = CGRect(x: 0, y: 0, width: 402, height: 328)
+		controller.viewWillLayoutSubviews()
+		root.layoutIfNeeded()
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		func key(_ title: String) throws -> UIButton {
+			try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+		}
+		let q = try key("q")
+		let w = try key("w")
+		let a = try key("a")
+		let m = try key("m")
+		let delete = try XCTUnwrap(keys.first { !$0.isHidden && $0.accessibilityLabel == "退格" })
+		// Adjacent keys now abut with zero spacing; the invisible margin is
+		// inside each button, so real touches stay inside the button bounds.
+		XCTAssertEqual(w.frame.minX, q.frame.maxX, accuracy: 0.01)
+		XCTAssertTrue(content.hitTest(CGPoint(x: q.frame.maxX - 1, y: q.frame.midY), with: nil) === q)
+		XCTAssertTrue(content.hitTest(CGPoint(x: w.frame.minX + 1, y: w.frame.midY), with: nil) === w)
+		// Wider gaps (e.g. m next to backspace) split at their midpoint too.
+		XCTAssertEqual(delete.frame.minX, m.frame.maxX, accuracy: 0.01)
+		XCTAssertTrue(content.hitTest(CGPoint(x: m.frame.maxX - 1, y: m.frame.midY), with: nil) === m)
+		XCTAssertTrue(content.hitTest(CGPoint(x: delete.frame.minX + 1, y: delete.frame.midY), with: nil) === delete)
+		// Row gaps are filled from both sides.
+		XCTAssertEqual(q.frame.maxY, a.frame.minY, accuracy: 0.01)
+		let sharedX = (max(q.frame.minX, a.frame.minX) + min(q.frame.maxX, a.frame.maxX)) / 2
+		XCTAssertTrue(content.hitTest(CGPoint(x: sharedX, y: q.frame.maxY - 1), with: nil) === q)
+		XCTAssertTrue(content.hitTest(CGPoint(x: sharedX, y: a.frame.minY + 1), with: nil) === a)
+		// The top row does not extend up into the candidate strip.
+		let above = CGPoint(x: q.frame.midX, y: q.frame.minY - 1)
+		XCTAssertFalse(q.point(inside: q.convert(above, from: content), with: nil))
+		// The visible cap stays inset inside the enlarged button.
+		XCTAssertGreaterThan(q.bounds.width, q.titleLabel?.frame.width ?? 0)
+		XCTAssertGreaterThan(m.bounds.width, m.titleLabel?.frame.width ?? 0)
+	}
+
 	func testSystemFooterDoesNotDependOnConnectionOrRotation() {
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 402, height: 874)))
 		XCTAssertTrue(KeyboardViewController.hasSystemFooter(idiom: .phone, screenSize: CGSize(width: 874, height: 402)))

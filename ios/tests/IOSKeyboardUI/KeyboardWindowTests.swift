@@ -286,6 +286,33 @@ final class KeyboardWindowTests: XCTestCase {
 		capture("五笔键盘回车提交原编码", app: app)
 	}
 
+	func testKeyGapTapsReachNeighboringKey() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		let m = app.buttons["m"]
+		let delete = app.buttons["退格"]
+		XCTAssertTrue(m.waitForExistence(timeout: 3))
+		XCTAssertTrue(delete.exists)
+		XCTAssertEqual(delete.frame.minX, m.frame.maxX, accuracy: 0.5)
+		// A tap in the invisible margin right of m (still inside its button) types m.
+		app.coordinate(withNormalizedOffset: .zero)
+			.withOffset(CGVector(dx: m.frame.maxX - 2, dy: m.frame.midY)).tap()
+		let rawReturn = app.buttons["原码"]
+		XCTAssertTrue(rawReturn.waitForExistence(timeout: 3), "按 m 右侧空隙应输入 m")
+		rawReturn.tap()
+		XCTAssertEqual(field.value as? String, "m")
+		// A tap in the invisible margin left of delete (still inside its button)
+		// backspaces the committed character.
+		app.coordinate(withNormalizedOffset: .zero)
+			.withOffset(CGVector(dx: delete.frame.minX + 2, dy: delete.frame.midY)).tap()
+		XCTAssertEqual(field.value as? String ?? "", "")
+	}
+
 	func testShiftInputsUppercaseAndLocks() {
 		continueAfterFailure = false
 		let app = XCUIApplication()

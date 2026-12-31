@@ -166,17 +166,27 @@ private final class KeyboardKey: UIButton {
 	var sound: KeyboardFeedback.Sound = .input
 	var onTouchDown: (() -> Void)?
 	var toneOptions: [String] = []
+	// The button frame tiles the whole grid including key gaps; the visible
+	// cap is drawn inset by these margins so the touch area stays continuous.
+	var capInsets: UIEdgeInsets = .zero { didSet { setNeedsLayout() } }
+	private let capView = UIView()
 	var isTonePressed = false { didSet { refreshAppearance() } }
 
 	init(_ title: String, style: Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) {
 		self.style = style
 		super.init(frame: .zero)
+		capView.isUserInteractionEnabled = false
+		capView.layer.cornerRadius = 10
+		capView.layer.cornerCurve = .continuous
+		insertSubview(capView, at: 0)
+		// The keyboard host only routes touches over rendered pixels, so fill
+		// the whole button frame (including the invisible margin) with a 1/255
+		// alpha tint that is visually imperceptible.
+		backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
 		setTitle(title, for: .normal)
 		titleLabel?.font = .systemFont(ofSize: size)
 		titleLabel?.adjustsFontSizeToFitWidth = true
 		titleLabel?.minimumScaleFactor = 0.65
-		layer.cornerRadius = 10
-		layer.cornerCurve = .continuous
 		// System keyboard feedback is immediate on touch down; the character
 		// itself is committed on touch up.
 		addAction(UIAction { [weak self] _ in self?.onTouchDown?() }, for: .touchDown)
@@ -188,6 +198,19 @@ private final class KeyboardKey: UIButton {
 	override var isHighlighted: Bool { didSet { refreshAppearance() } }
 	override var isEnabled: Bool { didSet { refreshAppearance() } }
 	override var isSelected: Bool { didSet { refreshAppearance() } }
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		capView.frame = bounds.inset(by: capInsets)
+		let cap = capView.frame
+		if let titleLabel {
+			titleLabel.frame.size.width = min(titleLabel.frame.width, cap.width)
+			titleLabel.center = CGPoint(x: cap.midX, y: cap.midY)
+		}
+		if let imageView {
+			imageView.center = CGPoint(x: cap.midX, y: cap.midY)
+		}
+	}
 
 	func icon(_ name: String, label: String) {
 		setTitle(nil, for: .normal)
@@ -207,14 +230,14 @@ private final class KeyboardKey: UIButton {
 		setTitleColor(foreground, for: .normal)
 		setTitleColor(foreground.withAlphaComponent(0.25), for: .disabled)
 		imageView?.alpha = isEnabled ? 1 : 0.25
-		layer.shadowOpacity = 0
+		capView.layer.shadowOpacity = 0
 		if style == .plain {
-			backgroundColor = isHighlighted ? foreground.withAlphaComponent(0.12)
+			capView.backgroundColor = isHighlighted ? foreground.withAlphaComponent(0.12)
 				: isSelected ? (dark ? foreground.withAlphaComponent(0.18) : UIColor(white: 1, alpha: 0.7)) : .clear
 		} else {
 			// System key caps are a translucent tint over the keyboard material,
 			// not opaque fills, so the host backdrop remains visible through them.
-			backgroundColor = isHighlighted || isTonePressed
+			capView.backgroundColor = isHighlighted || isTonePressed
 				? (dark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.2))
 				: isSelected
 					? (dark ? UIColor(white: 1, alpha: 0.3) : UIColor(white: 0, alpha: 0.14))
@@ -794,7 +817,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		guard !options.isEmpty, contentView.bounds.width > 0 else { return }
 		let defaultIndex = TonePopupView.defaultSelectedIndex(for: key.currentTitle ?? "", count: options.count)
 		let popup = TonePopupView(options: options)
-		popup.frame = Self.tonePopupFrame(keyMidX: key.frame.midX, keyMinY: key.frame.minY,
+		let cap = key.frame.inset(by: key.capInsets)
+		popup.frame = Self.tonePopupFrame(keyMidX: cap.midX, keyMinY: cap.minY,
 			defaultIndex: defaultIndex, count: options.count, containerWidth: contentView.bounds.width)
 		popup.selectedIndex = defaultIndex
 		contentView.addSubview(popup)
@@ -1062,10 +1086,41 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		commaButton.frame = CGRect(x: layoutButton.frame.maxX + gap, y: lastY, width: smallWidth, height: keyHeight)
 		let spaceX = commaButton.frame.maxX + gap
 		spaceButton.frame = CGRect(x: spaceX, y: lastY, width: returnButton.frame.minX - gap - spaceX, height: keyHeight)
-		spaceHint.frame = CGRect(x: spaceButton.bounds.width - 20, y: keyHeight - 18, width: 15, height: 15)
-		commaHint.frame = CGRect(x: commaButton.bounds.width - 17, y: keyHeight - 18, width: 12, height: 15)
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
+
+		// Make adjacent keys actually abut and keep the visible key caps in
+		// their original places with inset margins. This turns the gaps into
+		// real button area, splitting each gap at the midpoint.
+		let halfRowGap = rowGap / 2
+		for key in letterRows.flatMap({ $0 }) + symbolRows.flatMap({ $0 }) {
+			key.capInsets = .zero
+		}
+		for key in [symbolPageButton, deleteButton, layoutButton, commaButton, spaceButton, returnButton, savePhrase, globe] {
+			key?.capInsets = .zero
+		}
+		func fillGaps(_ keys: [KeyboardKey], top: CGFloat, bottom: CGFloat) {
+			let ordered = keys.sorted { $0.frame.minX < $1.frame.minX }
+			let visuals = ordered.map(\.frame)
+			for (index, key) in ordered.enumerated() {
+				let visual = visuals[index]
+				let left = index > 0 ? max(0, (visual.minX - visuals[index - 1].maxX) / 2) : 0
+				let right = index + 1 < ordered.count ? max(0, (visuals[index + 1].minX - visual.maxX) / 2) : 0
+				key.capInsets = UIEdgeInsets(top: top, left: left, bottom: bottom, right: right)
+				key.frame = visual.inset(by: UIEdgeInsets(top: -top, left: -left, bottom: -bottom, right: -right))
+			}
+		}
+		let activeRows = symbols ? symbolRows : letterRows
+		for index in 0..<2 {
+			let top: CGFloat = index == 0 ? 0 : halfRowGap
+			fillGaps(activeRows[index], top: top, bottom: halfRowGap)
+		}
+		fillGaps([symbolPageButton] + activeRows[2] + [deleteButton], top: halfRowGap, bottom: halfRowGap)
+		fillGaps([layoutButton, commaButton, spaceButton, returnButton], top: halfRowGap, bottom: 0)
+		let spaceCap = spaceButton.bounds.inset(by: spaceButton.capInsets)
+		let commaCap = commaButton.bounds.inset(by: commaButton.capInsets)
+		spaceHint.frame = CGRect(x: spaceCap.maxX - 20, y: spaceCap.maxY - 18, width: 15, height: 15)
+		commaHint.frame = CGRect(x: commaCap.maxX - 17, y: commaCap.maxY - 18, width: 12, height: 15)
 
 		let candidateMargin: CGFloat = 3
 		let phraseTop = canCompensate ? topInset : candidateMargin
