@@ -1222,10 +1222,19 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let modern: Bool
 		if #available(iOS 26.0, *) { modern = true } else { modern = false }
 		let rowGap: CGFloat = landscape ? 7 : modern ? 11 : 10
-		let header: CGFloat = (landscape ? 32 : modern ? 38 + topInset : 46) + phraseHeight
 		let candidateMargin: CGFloat = 3
-		let phraseTop = canCompensate ? topInset : candidateMargin
-		let candidateBottomGap: CGFloat = canCompensate ? 8 : candidateMargin
+		let header: CGFloat
+		let phraseTop: CGFloat
+		let candidateBottomGap: CGFloat
+		if canCompensate {
+			phraseTop = compensated ? 0 : 8
+			candidateBottomGap = 8
+			header = (compensated ? 38 : 46) + phraseHeight
+		} else {
+			header = (landscape ? 32 : modern ? 36 : 46) + phraseHeight
+			phraseTop = candidateMargin
+			candidateBottomGap = candidateMargin
+		}
 		let bottomInset: CGFloat = 7
 		let footer: CGFloat = showsGlobeKey ? (landscape ? 30 : 40) : 0
 		// Use the allocated content area for keys; the requested height above

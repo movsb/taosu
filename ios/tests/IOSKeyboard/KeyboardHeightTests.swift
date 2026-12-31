@@ -650,8 +650,8 @@ final class KeyboardHeightTests: XCTestCase {
 			XCTAssertEqual(height.constant, initialHeight)
 			let layout = try XCTUnwrap(strip.collectionViewLayout as? UICollectionViewFlowLayout)
 			XCTAssertEqual(strip.frame.minY, 0)
-			XCTAssertEqual(strip.frame.height, initialHeight == 273 ? 55 : 38)
-			XCTAssertEqual(layout.sectionInset.top, initialHeight == 273 ? 17 : 0)
+			XCTAssertEqual(strip.frame.height, initialHeight == 273 ? 46 : 38)
+			XCTAssertEqual(layout.sectionInset.top, initialHeight == 273 ? 8 : 0)
 		}
 	}
 
