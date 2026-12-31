@@ -171,6 +171,7 @@ private final class KeyboardKey: UIButton {
 	var capInsets: UIEdgeInsets = .zero { didSet { setNeedsLayout() } }
 	private let capView = UIView()
 	var isTonePressed = false { didSet { refreshAppearance() } }
+	var isLongPressed = false { didSet { refreshAppearance() } }
 
 	init(_ title: String, style: Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) {
 		self.style = style
@@ -237,7 +238,7 @@ private final class KeyboardKey: UIButton {
 		} else {
 			// System key caps are a translucent tint over the keyboard material,
 			// not opaque fills, so the host backdrop remains visible through them.
-			capView.backgroundColor = isHighlighted || isTonePressed
+			capView.backgroundColor = isHighlighted || isTonePressed || isLongPressed
 				? (dark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.2))
 				: isSelected
 					? (dark ? UIColor(white: 1, alpha: 0.3) : UIColor(white: 0, alpha: 0.14))
@@ -1487,14 +1488,29 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 
 	@objc private func repeatDelete(_ gesture: UILongPressGestureRecognizer) {
-		if gesture.state == .began {
-			stopDeleting()
-			perform("key", key: .backspace)
-			deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-				self?.feedback?.keyDown(.delete)
-				self?.perform("key", key: .backspace)
-			}
-		} else if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { stopDeleting() }
+		switch gesture.state {
+		case .began:
+			beginRepeatingDelete()
+		case .ended, .cancelled, .failed:
+			endRepeatingDelete()
+		default:
+			break
+		}
+	}
+	// The long-press recognizer cancels the button's touch tracking when it
+	// begins, so keep the pressed appearance explicitly until the finger lifts.
+	func beginRepeatingDelete() {
+		stopDeleting()
+		deleteButton.isLongPressed = true
+		perform("key", key: .backspace)
+		deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+			self?.feedback?.keyDown(.delete)
+			self?.perform("key", key: .backspace)
+		}
+	}
+	func endRepeatingDelete() {
+		deleteButton.isLongPressed = false
+		stopDeleting()
 	}
 	private func stopDeleting() { deleteTimer?.invalidate(); deleteTimer = nil }
 
@@ -1517,6 +1533,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		super.viewWillDisappear(animated)
 		appeared = false
 		TaosuSync(nil, nil)
+		deleteButton?.isLongPressed = false
 		stopDeleting()
 		hideTonePopup()
 		resetShift()

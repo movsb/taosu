@@ -183,6 +183,27 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.marked, "d")
 	}
 
+	func testLongPressDeleteKeepsPressedAppearance() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.document.committed = "abcd"
+		controller.loadViewIfNeeded()
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let delete = try XCTUnwrap(keys.first { $0.accessibilityLabel == "退格" })
+		let cap = try XCTUnwrap(delete.subviews.first { $0.layer.cornerRadius == 10 })
+		let normal = cap.backgroundColor
+		defer { controller.endRepeatingDelete() }
+		controller.beginRepeatingDelete()
+		XCTAssertEqual(controller.document.committed, "abc")
+		XCTAssertNotEqual(cap.backgroundColor, normal, "长按删除期间应保持按下效果")
+		controller.endRepeatingDelete()
+		XCTAssertEqual(cap.backgroundColor, normal, "松手后应恢复普通外观")
+	}
+
 	func testEdgeGesturesDoNotDelayKeyboardTouches() throws {
 		let controller = KeyboardViewController()
 		controller.loadViewIfNeeded()
