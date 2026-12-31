@@ -365,16 +365,16 @@ final class KeyboardWindowTests: XCTestCase {
 		XCTAssertTrue(app.buttons["#+="].exists)
 		XCTAssertEqual(field.value as? String, "1")
 		app.buttons["#+="].tap()
-		XCTAssertTrue(app.buttons["["].waitForExistence(timeout: 3))
-		app.buttons["["].tap()
+		XCTAssertTrue(app.buttons["【"].waitForExistence(timeout: 3))
+		app.buttons["【"].tap()
 		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 3), "符号后应回到五笔编码键盘")
 		XCTAssertTrue(app.buttons["123"].exists)
-		XCTAssertEqual(field.value as? String, "1[")
+		XCTAssertEqual(field.value as? String, "1【")
 		app.buttons["123"].tap()
 		XCTAssertTrue(app.buttons["/"].waitForExistence(timeout: 3))
 		app.buttons["/"].tap()
 		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 3), "普通符号后也应回到五笔编码键盘")
-		XCTAssertEqual(field.value as? String, "1[/")
+		XCTAssertEqual(field.value as? String, "1【/")
 	}
 
 	func testUnicodeSearchLongPress() {

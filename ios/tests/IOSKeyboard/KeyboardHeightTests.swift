@@ -183,6 +183,99 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.marked, "d")
 	}
 
+	func testSymbolPagesMatchSystemWubi() throws {
+		XCTAssertEqual(KeyboardViewController.symbolPages.count, 2)
+		XCTAssertEqual(KeyboardViewController.symbolPages[0].map { $0.joined() },
+			["1234567890", "-/：；（）¥@“”", "。，、？！."])
+		XCTAssertEqual(KeyboardViewController.symbolPages[1].map { $0.joined() },
+			["【】｛｝#%^*+=", "_—\\｜～《》$&·", "…，^_^？！'"])
+		XCTAssertEqual(KeyboardViewController.symbolPages.map { $0.map(\.count) }, [[10, 10, 6], [10, 10, 6]])
+		// Full-width punctuation maps to ASCII for Unicode search queries.
+		let ascii = ["：": ":", "；": ";", "（": "(", "）": ")", "¥": "$", "“": "\"", "”": "\"",
+			"。": ".", "，": ",", "、": "/", "？": "?", "！": "!", "【": "[", "】": "]",
+			"｛": "{", "｝": "}", "｜": "|", "～": "~", "《": "<", "》": ">", "—": "-", "·": ".", "…": "."]
+		for (symbol, expected) in ascii {
+			XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: symbol), expected, symbol)
+		}
+		XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: "&"), "&")
+		XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: "^_^"), "^_^")
+
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		root.frame = CGRect(x: 0, y: 0, width: 440, height: 328)
+		controller.viewWillLayoutSubviews()
+		root.layoutIfNeeded()
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		func tap(_ title: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+			key.sendActions(for: .touchUpInside)
+			controller.viewWillLayoutSubviews()
+			controller.viewDidLayoutSubviews()
+		}
+		func visibleTitles() -> Set<String> {
+			Set(keys.filter { !$0.isHidden }.compactMap { $0.currentTitle })
+		}
+
+		try tap("123")
+		let digits = visibleTitles()
+		for title in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+			"-", "/", "：", "；", "（", "）", "¥", "@", "“", "”",
+			"。", "，", "、", "？", "！", ".", "#+="] {
+			XCTAssertTrue(digits.contains(title), "数字页缺少 \(title)")
+		}
+		for title in [":", ";", "(", ")", "\"", "[", "]", "{", "}", "|", "~"] {
+			XCTAssertFalse(digits.contains(title), "数字页不应出现半角 \(title)")
+		}
+		let row3Y = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "。" }).frame.minY
+		let digitsRow3 = keys.filter {
+			!$0.isHidden && abs($0.frame.minY - row3Y) < 1
+				&& ["。", "，", "、", "？", "！", "."].contains($0.currentTitle ?? "")
+		}
+		XCTAssertEqual(digitsRow3.count, 6)
+		let row3Frames = digitsRow3.map(\.frame).sorted { $0.minX < $1.minX }
+		for (index, frame) in row3Frames.enumerated() {
+			if index > 0 && index < row3Frames.count - 1 {
+				XCTAssertEqual(frame.width, 52.08, accuracy: 0.5, "第三行符号键宽度应对齐系统")
+			}
+			XCTAssertEqual(frame.height, row3Frames[0].height, accuracy: 0.01)
+			if index > 0 {
+				XCTAssertEqual(frame.minX, row3Frames[index - 1].maxX, accuracy: 0.01)
+			}
+		}
+		XCTAssertGreaterThan(row3Frames[0].width, row3Frames[1].width)
+		XCTAssertGreaterThan(row3Frames[5].width, row3Frames[4].width)
+
+		try tap("#+=")
+		let symbols = visibleTitles()
+		for title in ["【", "】", "｛", "｝", "#", "%", "^", "*", "+", "=",
+			"_", "—", "\\", "｜", "～", "《", "》", "$", "&", "·",
+			"…", "，", "^_^", "？", "！", "'", "123"] {
+			XCTAssertTrue(symbols.contains(title), "符号页缺少 \(title)")
+		}
+		for title in ["[", "]", "{", "}", "|", "~", "<", ">", "€", "£", "1"] {
+			XCTAssertFalse(symbols.contains(title), "符号页不应出现 \(title)")
+		}
+		let kaomoji = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "^_^" })
+		XCTAssertEqual(kaomoji.accessibilityIdentifier, "颜文字")
+		let amp = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "&" })
+		XCTAssertEqual(amp.accessibilityIdentifier, "“与”符号")
+
+		try tap("【")
+		XCTAssertEqual(controller.document.committed, "【")
+		XCTAssertTrue(visibleTitles().contains("q"), "输入符号后应回到五笔编码键盘")
+		try tap("123")
+		try tap("#+=")
+		try tap("^_^")
+		XCTAssertEqual(controller.document.committed, "【^_^")
+		XCTAssertTrue(visibleTitles().contains("q"))
+	}
+
 	func testDoubleSpaceInsertsPeriodWhenEnabled() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()

@@ -574,6 +574,20 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private let commaHint = UILabel()
 	private var letterRows: [[KeyboardKey]] = []
 	private var symbolRows: [[KeyboardKey]] = []
+	// Two symbol pages matching the system Wubi keyboard, including its
+	// half-width/full-width punctuation choices. Rows hold 10, 10 and 6 keys.
+	static let symbolPages: [[[String]]] = [
+		[
+			Array("1234567890").map { String($0) },
+			Array("-/：；（）¥@“”").map { String($0) },
+			Array("。，、？！.").map { String($0) }
+		],
+		[
+			Array("【】｛｝#%^*+=").map { String($0) },
+			Array("_—\\｜～《》$&·").map { String($0) },
+			["…", "，", "^_^", "？", "！", "'"]
+		]
+	]
 	private var globe: KeyboardKey!
 	private var layoutButton: KeyboardKey!
 	private var commaButton: KeyboardKey!
@@ -703,14 +717,16 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				return key
 			})
 		}
-		for letters in ["1234567890", "-/:;()¥&@\"", "。，？！、"] {
-			symbolRows.append(letters.map { character in
-				let value = String(character)
+		for (rowIndex, row) in Self.symbolPages[0].enumerated() {
+			symbolRows.append(row.enumerated().map { (index, value) in
 				return addKey(value) { [weak self] in
 					guard let self else { return }
-					let value = self.symbolValue(for: value)
+					let value = self.symbolValue(row: rowIndex, index: index)
 					if self.engine.view.unicode {
-						self.perform("key", key: .text, text: Self.unicodeSymbolValue(for: value))
+						let query = Self.unicodeSymbolValue(for: value)
+						for character in query {
+							self.perform("key", key: .text, text: String(character))
+						}
 						return
 					}
 					// Like the system Wubi keyboard, symbols return to letters but digits stay.
@@ -719,7 +735,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 						self.symbols = false
 						self.extraSymbols = false
 					}
-					self.perform("literal", text: value)
+					// The engine's literal action takes one character; the kaomoji
+					// key commits its "^_^" glyph one character at a time.
+					for character in value {
+						self.perform("literal", text: String(character))
+					}
 				}
 			})
 		}
@@ -1078,13 +1098,15 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			place(keys, y: header + CGFloat(index) * (keyHeight + rowGap), inset: inset)
 		}
 		for (index, keys) in symbolRows.enumerated() {
-			// The last symbol row uses five wider punctuation keys, like iOS.
+			// The last symbol row uses six wider punctuation keys, like the
+			// system Wubi keyboard.
 			let y = header + CGFloat(index) * (keyHeight + rowGap)
 			if index < 2 { place(keys, y: y, inset: margin) }
 			else {
-				let start = margin + pitch * 1.5
+				let start = margin + pitch * 1.4
 				let available = width - start * 2
-				let symbolWidth = (available - gap * 4) / 5
+				let count = CGFloat(keys.count)
+				let symbolWidth = (available - gap * (count - 1)) / count
 				for (index, key) in keys.enumerated() {
 					key.frame = CGRect(x: start + CGFloat(index) * (symbolWidth + gap), y: y, width: symbolWidth, height: keyHeight)
 				}
@@ -1157,24 +1179,32 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		candidateBar.collectionViewLayout.invalidateLayout()
 	}
 
-	private func symbolValue(for value: String) -> String {
-		guard extraSymbols else { return value }
-		let base = Array("1234567890-/:;()¥&@\"。，？！、")
-		let alternate = Array("[]{}#%^*+=_\\|~<>$€£·…，?!'")
-		guard let index = base.firstIndex(of: Character(value)), index < alternate.count else { return value }
-		return String(alternate[index])
+	private func symbolValue(row: Int, index: Int) -> String {
+		Self.symbolPages[extraSymbols ? 1 : 0][row][index]
 	}
 
 	static func unicodeSymbolValue(for value: String) -> String {
 		switch value {
+		case "：": return ":"
+		case "；": return ";"
+		case "（": return "("
+		case "）": return ")"
 		case "¥": return "$"
-		case "。": return "."
+		case "“", "”": return "\""
+		case "。", "·", "…": return "."
 		case "，": return ","
+		case "、": return "/"
 		case "？": return "?"
 		case "！": return "!"
-		case "、": return "/"
-		case "€", "£": return "#"
-		case "·", "…": return "."
+		case "【": return "["
+		case "】": return "]"
+		case "｛": return "{"
+		case "｝": return "}"
+		case "｜": return "|"
+		case "～": return "~"
+		case "《": return "<"
+		case "》": return ">"
+		case "—": return "-"
 		default: return value
 		}
 	}
@@ -1364,12 +1394,15 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				key.setTitle(shift == .off ? title : title.uppercased(), for: .normal)
 			}
 		}
-		let symbolValues = ["1234567890", "-/:;()¥&@\"", "。，？！、"]
 		for (rowIndex, row) in symbolRows.enumerated() {
 			for (index, key) in row.enumerated() {
 				key.isHidden = !symbols
-				let value = symbolValue(for: String(Array(symbolValues[rowIndex])[index]))
+				let value = symbolValue(row: rowIndex, index: index)
 				key.setTitle(unicodeMode ? Self.unicodeSymbolValue(for: value) : value, for: .normal)
+				// Match the system Wubi accessibility naming for special keys.
+				if value == "&" { key.accessibilityIdentifier = "“与”符号" }
+				else if value == "^_^" { key.accessibilityIdentifier = "颜文字" }
+				else { key.accessibilityIdentifier = nil }
 			}
 		}
 		layoutButton.setTitle(symbols ? (unicodeMode ? "字母" : "五笔") : "123", for: .normal)
