@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"io/fs"
+	"sort"
 )
 
 // LoadBundledDictionary loads the built-in offline vocabulary without user files,
@@ -21,6 +22,27 @@ func LoadBundledDictionary(files fs.FS) (*Dictionary, error) {
 		return nil, err
 	}
 	defer metadata.Close()
-	d.standardLevels, err = readStandardLevels(metadata)
-	return d, err
+	levels, rows, err := readHanziMetadata(metadata)
+	if err != nil {
+		return nil, err
+	}
+	d.standardLevels = levels
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].code < rows[j].code })
+	reverse := make(map[string]string)
+	for char, code := range d.WubiRoots() {
+		reverse[string(char)] = code
+	}
+	d.hanziPinyin = &Dictionary{pinyin: rows, reverse: reverse, standardLevels: levels}
+	return d, nil
+}
+
+// LookupHanziPinyin queries only metadata readings and returns full Wubi codes.
+// It keeps all matches, with exact syllables before completions.
+func (d *Dictionary) LookupHanziPinyin(code string) []Candidate {
+	if d.hanziPinyin == nil {
+		return nil
+	}
+	values := d.hanziPinyin.Lookup(Pinyin, code)
+	d.hanziPinyin.rankStandardLevels(values)
+	return values
 }

@@ -25,6 +25,7 @@ type dictionaryRow struct {
 // Prefix lookup starts at a binary search, rather than scanning the full dictionary.
 type Dictionary struct {
 	wubi, pinyin      []dictionaryRow
+	hanziPinyin       *Dictionary
 	reverse           map[string]string
 	readings          map[rune][]string
 	merged            bool

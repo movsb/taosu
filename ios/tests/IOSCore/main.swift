@@ -122,3 +122,19 @@ func testSyncStore() throws {
 }
 try testSyncStore()
 print("PASS: 读写同步配置、令牌与状态，验证设置更新")
+
+let pinyinEngine = MobileEngine()
+type("zp", into: pinyinEngine)
+precondition(pinyinEngine.view.pinyin && pinyinEngine.view.hostCode.isEmpty)
+type("shi", into: pinyinEngine)
+precondition(pinyinEngine.view.total > 30 && pinyinEngine.view.hostCode.isEmpty)
+precondition(pinyinEngine.view.details?.count == pinyinEngine.view.total)
+let lastPinyinIndex = pinyinEngine.view.total - 1
+let lastPinyinWord = pinyinEngine.view.candidates![lastPinyinIndex]
+precondition(pinyinEngine.request("select-candidate", text: String(lastPinyinIndex)).commit == lastPinyinWord)
+precondition(!pinyinEngine.view.pinyin && pinyinEngine.view.query.isEmpty)
+type("imde", into: pinyinEngine)
+precondition(pinyinEngine.request("commit").commit == "没有")
+type("zp", into: pinyinEngine)
+precondition(pinyinEngine.request("key", key: .backspace).handled && !pinyinEngine.view.pinyin)
+print("PASS: zp 单字拼音、全部同音字及五笔码、末尾候选提交后恢复五笔")

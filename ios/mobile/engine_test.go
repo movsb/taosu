@@ -427,3 +427,84 @@ func TestWubiPhrase(t *testing.T) {
 		t.Fatal(u, err)
 	}
 }
+
+func TestTemporaryPinyin(t *testing.T) {
+	dictionary, err := core.LoadBundledDictionary(dicts.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewDictionary(dictionary)
+	if r := typeText(e, "zp"); !r.Pinyin || r.Query != "" || r.Code != "" || r.Commit != "" {
+		t.Fatalf("进入临时拼音：%+v", r)
+	}
+	for _, key := range []core.Key{core.Space, core.Enter} {
+		if r := e.Request("key", key, ""); !r.Pinyin || !r.Handled || r.Commit != "" {
+			t.Fatalf("空拼音不能上屏：%+v", r)
+		}
+	}
+	r := typeText(e, "shi")
+	if r.Total <= candidateLimit || len(r.Candidates) != r.Total || len(r.Details) != r.Total || r.Code != "" || r.Query != "shi" {
+		t.Fatalf("保留全部候选及编码：%+v", r)
+	}
+	seen := make(map[string]bool)
+	for i, word := range r.Candidates {
+		if seen[word] || len([]rune(word)) != 1 {
+			t.Fatalf("仅包含不重复单字：%s", word)
+		}
+		seen[word] = true
+		if word == "是" && r.Details[i] != "jghu" {
+			t.Fatalf("显示五笔全码：%s", r.Details[i])
+		}
+	}
+	if !seen["是"] {
+		t.Fatal("缺少常用同音字")
+	}
+	last, index := r.Candidates[r.Total-1], r.Total-1
+	if invalid := e.Request("select-candidate", 0, strconv.Itoa(r.Total)); invalid.Error == "" || !invalid.Pinyin || invalid.Commit != "" {
+		t.Fatalf("拒绝失效候选：%+v", invalid)
+	}
+	if r := e.Request("select-candidate", 0, strconv.Itoa(index)); r.Commit != last || r.Pinyin || r.Query != "" || r.Code != "" || r.Total != 0 {
+		t.Fatalf("末尾候选上屏后退出：%+v", r)
+	}
+	if r := typeText(e, "imde"); r.Total == 0 || r.Candidates[0] != "没有" {
+		t.Fatalf("恢复五笔：%+v", r)
+	}
+	e.Request("discard", 0, "")
+	for _, reading := range []string{"zhong", "chong"} {
+		r := typeText(e, "zp"+reading)
+		found := false
+		for _, word := range r.Candidates {
+			found = found || word == "重"
+		}
+		if !found {
+			t.Fatalf("多音字 %s 未找到重", reading)
+		}
+		e.Request("discard", 0, "")
+	}
+	if r := typeText(e, "zplv"); r.Total == 0 {
+		t.Fatalf("v 输入 ü：%+v", r)
+	}
+	if r := e.Request("key", core.Enter, ""); r.Commit == "" || r.Pinyin {
+		t.Fatalf("回车确认候选：%+v", r)
+	}
+	typeText(e, "zpni")
+	if r := e.Request("literal", 0, "1"); r.Error == "" || r.Commit != "" || r.Query != "ni" {
+		t.Fatalf("不混入符号或外部候选：%+v", r)
+	}
+	for _, query := range []string{"n", "", ""} {
+		r := e.Request("key", core.Backspace, "")
+		if r.Query != query || !r.Handled || r.Commit != "" || (query == "n" && !r.Pinyin) {
+			t.Fatalf("退格编辑或退出：%+v", r)
+		}
+	}
+	if e.Request("view", 0, "").Pinyin {
+		t.Fatal("空输入退格应退出")
+	}
+	typeText(e, "zpzzzzzz")
+	if r := e.Request("key", core.Space, ""); !r.Pinyin || r.Commit != "" {
+		t.Fatalf("无候选不提交原拼音：%+v", r)
+	}
+	if r := e.Request("key", core.Escape, ""); r.Pinyin || r.Query != "" {
+		t.Fatalf("取消临时拼音：%+v", r)
+	}
+}

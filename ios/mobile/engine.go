@@ -29,27 +29,42 @@ type Response struct {
 	Candidates []string `json:"candidates"`
 	Unicode    bool     `json:"unicode"`
 	Query      string   `json:"query"`
+	Pinyin     bool     `json:"pinyin"`
+	Details    []string `json:"details"`
 }
 
 const candidateLimit = 30
 
 type Engine struct {
-	engine    *core.Engine
-	keyboard  *core.Keyboard
-	composing bool
-	phrase    string
-	unicode   bool
-	query     string
+	engine       *core.Engine
+	keyboard     *core.Keyboard
+	composing    bool
+	phrase       string
+	unicode      bool
+	query        string
+	pinyin       bool
+	pinyinLookup func(string) []core.Candidate
+	pinyinValues []core.Candidate
+	pinyinPage   int
+	confirm      func(string)
+}
+
+func NewDictionary(d *core.Dictionary) *Engine {
+	e := New(d.Lookup)
+	e.pinyinLookup = d.LookupHanziPinyin
+	return e
 }
 
 func NewKeyboard(k *core.Keyboard) *Engine {
 	e := New(k.Lookup)
 	e.keyboard = k
+	e.pinyinLookup = k.LookupHanziPinyin
 	e.OnConfirm(k.Usage.Record)
 	return e
 }
 
 func (e *Engine) OnConfirm(f func(string)) {
+	e.confirm = f
 	e.engine.OnConfirm(func(word string) {
 		if !e.composing && f != nil {
 			f(word)
@@ -75,10 +90,19 @@ func New(lookup core.Lookup) *Engine {
 // Request keeps UI-only actions separate from literal symbol keys. In particular,
 // tapping a number must never select a candidate or turn punctuation into paging.
 func (e *Engine) Request(action string, key core.Key, text string) Response {
-	if action == "discard" || action == "key" && key == core.Escape && (e.composing || e.unicode) {
+	if action == "discard" || action == "key" && key == core.Escape && (e.composing || e.unicode || e.pinyin) {
 		e.engine.Discard()
 		e.composing, e.phrase = false, ""
 		e.unicode, e.query = false, ""
+		e.pinyin, e.pinyinValues, e.pinyinPage = false, nil, 0
+		return e.response(core.Result{Handled: true}, "")
+	}
+	if e.pinyin {
+		return e.handlePinyin(action, key, text)
+	}
+	if !e.composing && !e.unicode && action == "key" && key == core.Text && text == "p" && e.engine.Code() == "z" {
+		e.engine.Discard()
+		e.pinyin, e.query = true, ""
 		return e.response(core.Result{Handled: true}, "")
 	}
 	if action == "unicode" && !e.unicode {
@@ -280,6 +304,19 @@ func (e *Engine) page() int { return e.engine.Selected() / core.PageSize }
 func (e *Engine) response(result core.Result, message string) Response {
 	values := e.engine.Candidates()
 	r := Response{Handled: result.Handled, Commit: result.Commit, Code: e.engine.Code(), Page: e.page(), Total: len(values), Error: message, Unicode: e.unicode, Query: e.query}
+	if e.pinyin {
+		r.Pinyin, r.Code, r.Query = true, "", e.query
+		r.Page, r.Total = e.pinyinPage, len(e.pinyinValues)
+		for _, value := range e.pinyinValues {
+			r.Candidates = append(r.Candidates, value.Text)
+			r.Details = append(r.Details, value.Hint)
+		}
+		for i := r.Page * core.PageSize; i < len(e.pinyinValues) && len(r.Rows) < core.PageSize; i++ {
+			value := e.pinyinValues[i]
+			r.Rows = append(r.Rows, Row{value.Text, value.Hint})
+		}
+		return r
+	}
 	if e.unicode {
 		r.Handled, r.Code, r.Page, r.Total = result.Handled, "", 0, 0
 		r.Candidates, r.Rows = nil, nil
@@ -298,4 +335,73 @@ func (e *Engine) response(result core.Result, message string) Response {
 		r.Rows = append(r.Rows, Row{values[i].Text, values[i].Hint})
 	}
 	return r
+}
+
+func (e *Engine) handlePinyin(action string, key core.Key, text string) Response {
+	confirm := func(index int) Response {
+		if index < 0 || index >= len(e.pinyinValues) {
+			return e.response(core.Result{Handled: true}, "候选已失效")
+		}
+		word := e.pinyinValues[index].Text
+		if e.confirm != nil {
+			e.confirm(word)
+		}
+		e.pinyin, e.query, e.pinyinValues, e.pinyinPage = false, "", nil, 0
+		return e.response(core.Result{Handled: true, Commit: word}, "")
+	}
+	refresh := func() {
+		e.pinyinValues, e.pinyinPage = nil, 0
+		if e.query != "" && e.pinyinLookup != nil {
+			e.pinyinValues = e.pinyinLookup(e.query)
+		}
+	}
+	switch action {
+	case "select-candidate":
+		index, err := strconv.Atoi(text)
+		if err != nil {
+			return e.response(core.Result{Handled: true}, "候选已失效")
+		}
+		return confirm(index)
+	case "select":
+		if key >= core.PageSize {
+			return e.response(core.Result{Handled: true}, "候选已失效")
+		}
+		return confirm(e.pinyinPage*core.PageSize + int(key))
+	case "previous":
+		if e.pinyinPage > 0 {
+			e.pinyinPage--
+		}
+	case "next":
+		if (e.pinyinPage+1)*core.PageSize < len(e.pinyinValues) {
+			e.pinyinPage++
+		}
+	case "commit":
+		if len(e.pinyinValues) > 0 {
+			return confirm(e.pinyinPage * core.PageSize)
+		}
+	case "key":
+		switch key {
+		case core.Text:
+			if len(text) != 1 || text[0] < 'a' || text[0] > 'z' || len(e.query) >= 6 {
+				return e.response(core.Result{Handled: true}, "请输入单字拼音，ü 使用 v")
+			}
+			e.query += text
+			refresh()
+		case core.Backspace:
+			if e.query == "" {
+				e.pinyin = false
+			} else {
+				e.query = e.query[:len(e.query)-1]
+				refresh()
+			}
+		case core.Space, core.Enter:
+			if len(e.pinyinValues) > 0 {
+				return confirm(e.pinyinPage * core.PageSize)
+			}
+		}
+	case "view":
+	default:
+		return e.response(core.Result{Handled: true}, "请输入单字拼音，ü 使用 v")
+	}
+	return e.response(core.Result{Handled: true}, "")
 }

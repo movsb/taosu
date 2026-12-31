@@ -77,6 +77,55 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
 	}
 
+	func testTemporaryPinyinShowsAllCandidatesAndReturnsToWubi() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.document.committed = "原文"
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		root.frame = CGRect(x: 0, y: 0, width: 440, height: 328)
+		let height = try XCTUnwrap(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" })
+		let initial = height.constant
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		func tap(_ title: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+			key.sendActions(for: .touchUpInside)
+			controller.viewWillLayoutSubviews()
+			controller.viewDidLayoutSubviews()
+		}
+		try tap("z")
+		try tap("p")
+		XCTAssertEqual(height.constant, initial + 40)
+		let label = try XCTUnwrap(content.subviews.compactMap { $0 as? UILabel }.first { $0.text?.hasPrefix("临时拼音：") == true })
+		XCTAssertEqual(label.text, "临时拼音：")
+		for letter in "shi" { try tap(String(letter)) }
+		XCTAssertEqual(label.text, "临时拼音：shi")
+		XCTAssertNil(controller.document.marked)
+		XCTAssertEqual(controller.document.committed, "原文")
+		let candidates = try XCTUnwrap(content.subviews.compactMap { $0 as? UICollectionView }.first)
+		let count = candidates.numberOfItems(inSection: 0)
+		XCTAssertGreaterThan(count, 30)
+		let last = IndexPath(item: count - 1, section: 0)
+		candidates.scrollToItem(at: last, at: .right, animated: false)
+		candidates.layoutIfNeeded()
+		let cell = try XCTUnwrap(candidates.cellForItem(at: last))
+		let texts = cell.contentView.subviews.compactMap { ($0 as? UILabel)?.text }
+		XCTAssertEqual(texts.count, 2, "候选需同时显示汉字和五笔码")
+		let word = try XCTUnwrap(texts.first { $0.count == 1 })
+		candidates.delegate?.collectionView?(candidates, didSelectItemAt: last)
+		controller.viewWillLayoutSubviews()
+		XCTAssertEqual(controller.document.committed, "原文" + word)
+		XCTAssertEqual(height.constant, initial)
+		for letter in "imde" { try tap(String(letter)) }
+		let space = try XCTUnwrap(keys.first { $0.accessibilityIdentifier == "taosu-space" })
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "原文" + word + "没有")
+	}
+
 	func testUnicodeSearchEntryAndCommit() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()

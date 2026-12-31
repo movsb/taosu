@@ -10,11 +10,13 @@ struct MobileView: Decodable {
 	var phraseCode = ""
 	var saved = false
 	var unicode = false
+	var pinyin = false
+	var details: [String]? = []
 	var query = ""
 	var canSave: Bool { composing && code.isEmpty && phrase.count >= 2 }
 	// Keep the command prefix local so entering zm cannot replace a host selection.
 	// Unicode search shows its preedit on the keyboard, not in the host document.
-	var hostCode: String { unicode || composing || code == "z" ? "" : code }
+	var hostCode: String { unicode || pinyin || composing || code == "z" ? "" : code }
 	var handled = false
 	var commit = ""
 	var code = ""

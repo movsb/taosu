@@ -179,3 +179,10 @@ func (k *Keyboard) StartSync(data string, notify func(string, bool)) error {
 	})
 	return nil
 }
+
+// LookupHanziPinyin preserves every metadata character, including rare homophones.
+func (k *Keyboard) LookupHanziPinyin(code string) []Candidate {
+	values := k.base.LookupHanziPinyin(code)
+	k.Usage.Rank(values, Pinyin, code)
+	return values
+}

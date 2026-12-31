@@ -579,7 +579,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private let errorLabel = UILabel()
 	private let phraseLabel = UILabel()
 	private var savePhrase: KeyboardKey!
-	private var phraseHeight: CGFloat { engine.view.composing || engine.view.unicode ? 40 : 0 }
+	private var phraseHeight: CGFloat { engine.view.composing || engine.view.unicode || engine.view.pinyin ? 40 : 0 }
 	private let candidateBar = CandidateStrip()
 	var externalIndex: URL? { SharedDictionary.index }
 	private var externalWords: [String] = []
@@ -957,7 +957,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 
 	@objc private func handleUnicodePress(_ gesture: UILongPressGestureRecognizer) {
-		guard gesture.state == .began, !engine.view.composing, !engine.view.unicode else { return }
+		guard gesture.state == .began, !engine.view.composing, !engine.view.unicode, !engine.view.pinyin else { return }
 		feedback?.haptic()
 		beginUnicodeSearch()
 	}
@@ -965,13 +965,13 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
 		guard let key = gestureRecognizer.view as? KeyboardKey else { return true }
 		if key === spaceButton {
-			return !engine.view.composing && !engine.view.unicode && engine.view.code.isEmpty && !key.isHidden
+			return !engine.view.composing && !engine.view.unicode && !engine.view.pinyin && engine.view.code.isEmpty && !key.isHidden
 		}
 		if key === emojiButton {
-			return !engine.view.composing && !engine.view.unicode && !key.isHidden
+			return !engine.view.composing && !engine.view.unicode && !engine.view.pinyin && !key.isHidden
 		}
 		guard !key.toneOptions.isEmpty else { return true }
-		return shift == .off && !symbols && !engine.view.composing && !engine.view.unicode && !key.isHidden
+		return shift == .off && !symbols && !engine.view.composing && !engine.view.unicode && !engine.view.pinyin && !key.isHidden
 	}
 
 	@objc private func handleSpaceCursorTracking(_ gesture: UILongPressGestureRecognizer) {
@@ -1375,20 +1375,21 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
 		view.accessibilityValue = "mode=\(mode) initial=\(measuredHeight) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
 		let wasUnicode = engine.view.unicode
+		let wasPinyin = engine.view.pinyin
 		let now = ProcessInfo.processInfo.systemUptime
-		let isIdleSpace = action == "key" && key == .space && !wasUnicode
+		let isIdleSpace = action == "key" && key == .space && !wasUnicode && !wasPinyin
 		let doubleSpace = isIdleSpace && periodShortcutEnabled
 			&& lastSpaceTap > 0 && now - lastSpaceTap <= Self.periodShortcutInterval
 			&& engine.view.total == 0 && engine.view.code.isEmpty && !engine.view.composing
 			&& externalWords.isEmpty
 		if !isIdleSpace { lastSpaceTap = 0 }
 		let result: MobileView
-		if action == "key", key == .space, !wasUnicode, engine.view.total == 0, let first = externalWords.first {
+		if action == "key", key == .space, !wasUnicode, !wasPinyin, engine.view.total == 0, let first = externalWords.first {
 			result = engine.request("external", text: first)
 		} else {
 			result = engine.request(action, key: key, text: text, index: index)
 		}
-		if wasUnicode != result.unicode {
+		if wasUnicode != result.unicode || wasPinyin != result.pinyin {
 			symbols = false
 			extraSymbols = false
 			resetShift()
@@ -1487,8 +1488,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private func render() {
 		let current = engine.view
 		let unicodeMode = current.unicode
+		let pinyinMode = current.pinyin
 		if emojiMode {
-			if unicodeMode || current.composing {
+			if unicodeMode || pinyinMode || current.composing {
 				emojiMode = false
 			} else {
 				emojiPanel.isHidden = false
@@ -1518,16 +1520,26 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 		let active = !current.code.isEmpty
 		let editingPhrase = current.composing
-		phraseLabel.isHidden = !(editingPhrase || unicodeMode)
+		phraseLabel.isHidden = !(editingPhrase || unicodeMode || pinyinMode)
 		phraseLabel.textAlignment = .left
 		savePhrase.isHidden = !editingPhrase
 		savePhrase.isEnabled = current.canSave
-		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : (!editingPhrase || current.canSave)
+		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : pinyinMode ? current.total > 0 : (!editingPhrase || current.canSave)
 		for button in [layoutButton, symbolPageButton, emojiButton] {
-			button?.isEnabled = !editingPhrase
+			button?.isEnabled = !editingPhrase && !pinyinMode
 		}
 		var message = current.error
-		if unicodeMode {
+		if pinyinMode {
+			phraseLabel.lineBreakMode = .byClipping
+			phraseLabel.text = "临时拼音：" + current.query
+			if message.isEmpty {
+				if current.query.isEmpty {
+					message = "请输入单字拼音，ü 使用 v"
+				} else if current.total == 0 {
+					message = "没有匹配的汉字"
+				}
+			}
+		} else if unicodeMode {
 			let trimmed = current.query.trimmingCharacters(in: .whitespacesAndNewlines)
 			phraseLabel.lineBreakMode = .byClipping
 			phraseLabel.text = "搜索 Unicode 字符：" + current.query
@@ -1562,11 +1574,19 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		errorLabel.text = message
 		errorLabel.isHidden = message.isEmpty
 		candidateBar.isHidden = !message.isEmpty
-		scheduleLookup(unicodeMode || editingPhrase || symbols || !current.error.isEmpty ? "" : current.code)
+		scheduleLookup(unicodeMode || pinyinMode || editingPhrase || symbols || !current.error.isEmpty ? "" : current.code)
 		if unicodeMode {
 			candidateBar.update(words: unicodeResults.map(\.text), external: [], code: "u:" + current.query,
 				details: unicodeResults.map { $0.codePoints.joined(separator: " ") },
 				labels: unicodeResults.map { "\($0.text)，\($0.name)，\($0.codePoints.joined(separator: " "))" })
+		} else if pinyinMode {
+			let words = current.candidates ?? []
+			let details = current.details ?? []
+			candidateBar.update(words: words, external: [], code: "zp:" + current.query, details: details,
+				labels: words.enumerated().map { index, word in
+					let hint = details.indices.contains(index) ? details[index] : ""
+					return word + "，五笔：" + (hint.isEmpty ? "无编码" : hint)
+				})
 		} else {
 			candidateBar.update(words: current.candidates ?? [], external: externalWords, code: current.code)
 		}
@@ -1607,6 +1627,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			symbolPageButton.isSelected = shift == .locked
 		}
 		spaceHint.isHidden = unicodeMode
+		spaceHint.text = pinyinMode ? "拼" : "五"
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
 		let returnTitle = active ? "原码" : titles[textDocumentProxy.returnKeyType ?? .default] ?? "换行"
@@ -1614,7 +1635,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			returnButton.setImage(nil, for: .normal)
 			returnButton.setTitle("保存", for: .normal)
 			returnButton.accessibilityLabel = "保存"
-		} else if unicodeMode {
+		} else if unicodeMode || pinyinMode {
 			returnButton.setImage(nil, for: .normal)
 			returnButton.setTitle("确认", for: .normal)
 			returnButton.accessibilityLabel = "确认"
