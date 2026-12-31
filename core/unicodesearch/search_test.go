@@ -32,3 +32,38 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("code point lookup = %+v, %v", results, err)
 	}
 }
+
+func TestEmojiGroups(t *testing.T) {
+	groups, err := EmojiGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) < 8 {
+		t.Fatalf("预期至少 8 个表情分组，实际 %d", len(groups))
+	}
+	if groups[0].Name != "Smileys & Emotion" || groups[0].Emojis[0] != "😀" {
+		t.Fatalf("首组或首项不符：%q %q", groups[0].Name, groups[0].Emojis[0])
+	}
+	total := 0
+	seen := make(map[string]bool)
+	for _, group := range groups {
+		if group.Name == "" || len(group.Emojis) == 0 {
+			t.Fatalf("空分组：%+v", group)
+		}
+		for _, emoji := range group.Emojis {
+			if seen[emoji] {
+				t.Fatalf("重复表情：%q", emoji)
+			}
+			seen[emoji] = true
+			for _, r := range emoji {
+				if r >= 0x1F3FB && r <= 0x1F3FF {
+					t.Fatalf("不应包含肤色变体：%q", emoji)
+				}
+			}
+			total++
+		}
+	}
+	if total < 1000 || !seen["👩‍💻"] || !seen["🏳️‍🌈"] {
+		t.Fatalf("表情数据不完整：%d", total)
+	}
+}

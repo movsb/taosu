@@ -135,4 +135,21 @@ func TaosuSearchUnicode(query *C.char) *C.char {
 	return C.CString(string(data))
 }
 
+//export TaosuEmojiGroups
+func TaosuEmojiGroups() *C.char {
+	groups, err := unicodesearch.EmojiGroups()
+	reply := struct {
+		Groups []unicodesearch.EmojiGroup `json:"groups"`
+		Error  string                     `json:"error,omitempty"`
+	}{Groups: groups}
+	if err != nil {
+		reply.Error = err.Error()
+	}
+	data, encodeErr := json.Marshal(reply)
+	if encodeErr != nil {
+		return C.CString(`{"groups":[],"error":"表情结果编码失败"}`)
+	}
+	return C.CString(string(data))
+}
+
 func main() {}

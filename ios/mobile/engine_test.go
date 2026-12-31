@@ -81,6 +81,33 @@ func TestTouchActions(t *testing.T) {
 
 }
 
+func TestEmojiCommit(t *testing.T) {
+	e := New(func(_ core.Mode, code string) []core.Candidate {
+		if code == "imde" {
+			return []core.Candidate{{Text: "没有"}}
+		}
+		return nil
+	})
+	typeText(e, "imde")
+	r := e.Request("emoji", 0, "👩‍💻")
+	if r.Commit != "没有👩‍💻" || r.Code != "" || !r.Handled || r.Error != "" {
+		t.Fatalf("待选时输入表情：%+v", r)
+	}
+	r = e.Request("emoji", 0, "😀")
+	if r.Commit != "😀" || r.Code != "" || !r.Handled || r.Error != "" {
+		t.Fatalf("输入表情：%+v", r)
+	}
+	for _, text := range []string{"", string([]byte{0xff})} {
+		if r = e.Request("emoji", 0, text); r.Error == "" {
+			t.Fatalf("应拒绝无效表情文本 %q：%+v", text, r)
+		}
+	}
+	typeText(e, "zm")
+	if r = e.Request("emoji", 0, "😀"); r.Error == "" || !r.Composing {
+		t.Fatalf("造词中应拒绝表情：%+v", r)
+	}
+}
+
 func TestInvalidInputPreservesComposition(t *testing.T) {
 	e := New(nil)
 	typeText(e, "abc")

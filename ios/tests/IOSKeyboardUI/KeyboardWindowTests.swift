@@ -386,9 +386,9 @@ final class KeyboardWindowTests: XCTestCase {
 		field.tap()
 		let keyboard = app.otherElements["taosu-keyboard"]
 		if !keyboard.waitForExistence(timeout: 2) { selectTaosu(in: app) }
-		let comma = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "，")).firstMatch
-		XCTAssertTrue(comma.waitForExistence(timeout: 2), app.debugDescription)
-		comma.press(forDuration: 0.7)
+		let searchKey = app.buttons["表情符号"]
+		XCTAssertTrue(searchKey.waitForExistence(timeout: 2), app.debugDescription)
+		searchKey.press(forDuration: 0.7)
 		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 2), app.debugDescription)
 		XCTAssertFalse(app.buttons["取消"].exists)
 		for letter in "command" { app.buttons[String(letter)].tap() }
@@ -400,8 +400,52 @@ final class KeyboardWindowTests: XCTestCase {
 		let predicate = NSPredicate(format: "value == %@", "⌘")
 		expectation(for: predicate, evaluatedWith: field)
 		waitForExpectations(timeout: 4)
-		XCTAssertTrue(app.buttons["，"].waitForExistence(timeout: 2), app.debugDescription)
-		capture("长按逗号搜索 Unicode 字符", app: app)
+		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 2), app.debugDescription)
+		capture("长按表情键搜索 Unicode 字符", app: app)
+	}
+
+	func testEmojiPaletteReturnsToWubi() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		let emojiKey = app.buttons["表情符号"]
+		XCTAssertTrue(emojiKey.waitForExistence(timeout: 2), app.debugDescription)
+		emojiKey.tap()
+		let panel = app.otherElements["taosu-emoji-panel"]
+		XCTAssertTrue(panel.waitForExistence(timeout: 3), app.debugDescription)
+		let face = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "😀")).firstMatch
+		XCTAssertTrue(face.waitForExistence(timeout: 3), app.debugDescription)
+		let returnKey = app.buttons.matching(identifier: "taosu-emoji-return").firstMatch
+		let deleteKey = app.buttons.matching(identifier: "taosu-emoji-delete").firstMatch
+		XCTAssertTrue(returnKey.waitForExistence(timeout: 2), app.debugDescription)
+		XCTAssertEqual(returnKey.label, "返回五笔")
+		XCTAssertLessThan(returnKey.frame.minX, deleteKey.frame.minX, "返回键应是底栏最左侧的按键")
+		XCTAssertEqual(panel.value as? String, "第 1 页")
+		// Swipe from a blank gap between emoji glyphs: the entire grid must pan.
+		let blankStart = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.333))
+		let blankEnd = panel.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.333))
+		blankStart.press(forDuration: 0.05, thenDragTo: blankEnd, withVelocity: .fast, thenHoldForDuration: 0)
+		expectation(for: NSPredicate(format: "value == %@", "第 2 页"), evaluatedWith: panel)
+		waitForExpectations(timeout: 3)
+		blankEnd.press(forDuration: 0.05, thenDragTo: blankStart, withVelocity: .fast, thenHoldForDuration: 0)
+		expectation(for: NSPredicate(format: "value == %@", "第 1 页"), evaluatedWith: panel)
+		waitForExpectations(timeout: 3)
+		capture("表情符号键盘", app: app)
+		face.tap()
+		XCTAssertEqual(field.value as? String, "😀")
+		deleteKey.tap()
+		XCTAssertEqual(field.value as? String ?? "", "")
+		face.tap()
+		XCTAssertEqual(field.value as? String, "😀")
+		returnKey.tap()
+		XCTAssertTrue(app.buttons["q"].waitForExistence(timeout: 3), app.debugDescription)
+		XCTAssertFalse(panel.waitForExistence(timeout: 1))
+		XCTAssertEqual(field.value as? String, "😀")
+		capture("表情键盘返回五笔", app: app)
 	}
 
 	func testSpaceLongPressDragsCursor() {

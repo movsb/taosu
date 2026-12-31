@@ -97,10 +97,8 @@ final class KeyboardHeightTests: XCTestCase {
 		controller.beginUnicodeSearch()
 		controller.viewWillLayoutSubviews()
 		XCTAssertEqual(height.constant, initial + 40)
-		let comma = try XCTUnwrap(keys.first { $0.currentTitle == "," })
 		let label = try XCTUnwrap(content.subviews.compactMap { $0 as? UILabel }.first { $0.text?.hasPrefix("搜索 Unicode 字符：") == true })
 		XCTAssertNil(keys.first { !$0.isHidden && $0.currentTitle == "取消" })
-		XCTAssertEqual(comma.currentTitle, ",")
 		XCTAssertNil(controller.document.marked)
 		XCTAssertEqual(label.text, "搜索 Unicode 字符：")
 		for letter in "command" { try tap(String(letter)) }
@@ -117,7 +115,69 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.committed, "⌘")
 		XCTAssertNil(controller.document.marked)
 		XCTAssertEqual(height.constant, initial)
-		XCTAssertEqual(comma.currentTitle, "，")
+		XCTAssertNotNil(keys.first { $0.accessibilityIdentifier == "taosu-emoji" })
+	}
+
+	func testEmojiKeyOpensPaletteAndReturnsToWubi() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		root.frame = CGRect(x: 0, y: 0, width: 440, height: 328)
+		controller.viewWillLayoutSubviews()
+		controller.viewDidLayoutSubviews()
+		root.layoutIfNeeded()
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let emojiKey = try XCTUnwrap(keys.first { $0.accessibilityIdentifier == "taosu-emoji" })
+		XCTAssertEqual(emojiKey.accessibilityLabel, "表情符号")
+		XCTAssertNil(emojiKey.currentTitle)
+		emojiKey.sendActions(for: .touchUpInside)
+		controller.viewWillLayoutSubviews()
+		controller.viewDidLayoutSubviews()
+		let panel = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-emoji-panel" })
+		panel.layoutIfNeeded()
+		XCTAssertFalse(panel.isHidden)
+		let grid = try XCTUnwrap(panel.subviews.compactMap { $0 as? UICollectionView }.first)
+		XCTAssertGreaterThan(grid.numberOfItems(inSection: 0), 1000)
+		let buttons = panel.subviews.compactMap { $0 as? UIButton }
+		let returnKey = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "taosu-emoji-return" })
+		let deleteKey = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "taosu-emoji-delete" })
+		XCTAssertEqual(returnKey.currentTitle, "五笔")
+		XCTAssertLessThan(returnKey.frame.minX, deleteKey.frame.minX, "返回键应在左下角")
+		XCTAssertGreaterThan(buttons.filter { $0.accessibilityIdentifier?.hasPrefix("taosu-emoji-category-") == true }.count, 5)
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "q" } == nil ? keys.first { $0.currentTitle == "q" } : nil)
+		grid.delegate?.collectionView?(grid, didSelectItemAt: IndexPath(item: 0, section: 0))
+		controller.viewWillLayoutSubviews()
+		controller.viewDidLayoutSubviews()
+		XCTAssertEqual(controller.document.committed, "😀")
+		XCTAssertFalse(panel.isHidden, "选择表情后应留在表情键盘")
+		deleteKey.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "")
+		XCTAssertFalse(panel.isHidden)
+		returnKey.sendActions(for: .touchUpInside)
+		controller.viewWillLayoutSubviews()
+		XCTAssertTrue(panel.isHidden)
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "q" })
+	}
+
+	func testEmojiKeyAlwaysShownWithoutHintOrCommaFallback() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let emoji = try XCTUnwrap(keys.first { !$0.isHidden && $0.accessibilityIdentifier == "taosu-emoji" })
+		XCTAssertEqual(emoji.accessibilityLabel, "表情符号")
+		XCTAssertNil(emoji.currentTitle)
+		XCTAssertNil(keys.first { !$0.isHidden && $0.currentTitle == "，" })
+		XCTAssertFalse(emoji.subviews.compactMap { $0 as? UILabel }.contains { $0.text == "u" })
 	}
 
 	func testShiftInputsUppercaseOnceAndDoubleTapLocks() throws {
@@ -602,6 +662,34 @@ final class KeyboardHeightTests: XCTestCase {
 		}
 	}
 
+
+	func testKeyboardIconsUseTemplateRendering() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let icons = [
+			try XCTUnwrap(keys.first { $0.accessibilityLabel == "大写" }),
+			try XCTUnwrap(keys.first { $0.accessibilityIdentifier == "taosu-emoji" }),
+			try XCTUnwrap(keys.first { $0.accessibilityLabel == "退格" }),
+			try XCTUnwrap(keys.first { $0.accessibilityLabel == "换行" })
+		]
+		for key in icons {
+			let image = try XCTUnwrap(key.image(for: .normal))
+			XCTAssertEqual(image.renderingMode, .alwaysTemplate, key.accessibilityLabel ?? "")
+			XCTAssertEqual(key.imageView?.tintColor, key.tintColor, key.accessibilityLabel ?? "")
+			XCTAssertEqual(key.imageView?.alpha, 1)
+			let cap = try XCTUnwrap(key.subviews.first { $0.layer.cornerRadius == 10 })
+			let imageView = try XCTUnwrap(key.imageView)
+			let capIndex = try XCTUnwrap(key.subviews.firstIndex(of: cap))
+			let imageIndex = try XCTUnwrap(key.subviews.firstIndex(of: imageView))
+			XCTAssertGreaterThan(imageIndex, capIndex, "\(key.accessibilityLabel ?? "") 图标不应被按键底色盖住")
+		}
+	}
 }
 
 @MainActor
@@ -707,4 +795,5 @@ final class ExternalCandidateTests: XCTestCase {
 		controller.viewWillDisappear(false)
 		XCTAssertTrue(shortcut.isHidden)
 	}
+
 }

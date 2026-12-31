@@ -31,6 +31,11 @@ struct UnicodeResult: Decodable {
 	let name: String
 }
 
+struct EmojiGroup: Decodable {
+	let name: String
+	let emojis: [String]
+}
+
 final class MobileEngine {
 	enum Key: Int32 {
 		case other, text, space, tab, enter, escape, backspace, up, down
@@ -77,10 +82,23 @@ extension MobileEngine {
 			let reply = try? JSONDecoder().decode(UnicodeReply.self, from: data) else { return [] }
 		return reply.results ?? []
 	}
+
+	static func emojiGroups() -> [EmojiGroup] {
+		guard let pointer = TaosuEmojiGroups() else { return [] }
+		defer { TaosuFree(pointer) }
+		guard let data = String(cString: pointer).data(using: .utf8),
+			let reply = try? JSONDecoder().decode(EmojiReply.self, from: data) else { return [] }
+		return reply.groups ?? []
+	}
 }
 
 private struct UnicodeReply: Decodable {
 	let results: [UnicodeResult]?
+	let error: String?
+}
+
+private struct EmojiReply: Decodable {
+	let groups: [EmojiGroup]?
 	let error: String?
 }
 

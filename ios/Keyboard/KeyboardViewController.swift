@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import CoreHaptics
+import CoreText
 import UIKit
 
 // The keyboard root view must itself adopt UIInputViewAudioFeedback, so the
@@ -169,6 +170,9 @@ private final class KeyboardKey: UIButton {
 	var sound: KeyboardFeedback.Sound = .input
 	var onTouchDown: (() -> Void)?
 	var toneOptions: [String] = []
+	// The filled smiley glyph carries more visual weight than the line icons;
+	// mute it slightly in dark mode so it does not glare on the keyboard.
+	var dimIconInDarkMode = false
 	// The button frame tiles the whole grid including key gaps; the visible
 	// cap is drawn inset by these margins so the touch area stays continuous.
 	var capInsets: UIEdgeInsets = .zero { didSet { setNeedsLayout() } }
@@ -205,6 +209,9 @@ private final class KeyboardKey: UIButton {
 
 	override func layoutSubviews() {
 		super.layoutSubviews()
+		// UIImageView and titleLabel can be inserted later; keep the cap behind
+		// both so the translucent fill never washes out SF Symbol icons.
+		sendSubviewToBack(capView)
 		capView.frame = bounds.inset(by: capInsets)
 		let cap = capView.frame
 		if let titleLabel {
@@ -218,8 +225,12 @@ private final class KeyboardKey: UIButton {
 
 	func icon(_ name: String, label: String) {
 		setTitle(nil, for: .normal)
-		setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)), for: .normal)
+		let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular))?
+			.withRenderingMode(.alwaysTemplate)
+		setImage(image, for: .normal)
+		sendSubviewToBack(capView)
 		accessibilityLabel = label
+		refreshAppearance()
 	}
 
 	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -230,9 +241,11 @@ private final class KeyboardKey: UIButton {
 	private func refreshAppearance() {
 		let dark = traitCollection.userInterfaceStyle == .dark
 		let foreground: UIColor = dark ? .white : .black
-		tintColor = foreground
+		let iconForeground = dark && dimIconInDarkMode ? UIColor(white: 1, alpha: 0.72) : foreground
+		tintColor = iconForeground
 		setTitleColor(foreground, for: .normal)
 		setTitleColor(foreground.withAlphaComponent(0.25), for: .disabled)
+		imageView?.tintColor = iconForeground
 		imageView?.alpha = isEnabled ? 1 : 0.25
 		capView.layer.shadowOpacity = 0
 		if style == .plain {
@@ -575,7 +588,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var unicodeLoading = false
 	private var unicodeTask: Task<Void, Never>?
 	private let spaceHint = UILabel()
-	private let commaHint = UILabel()
 	private var letterRows: [[KeyboardKey]] = []
 	private var symbolRows: [[KeyboardKey]] = []
 	// Two symbol pages matching the system Wubi keyboard, including its
@@ -594,7 +606,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	]
 	private var globe: KeyboardKey!
 	private var layoutButton: KeyboardKey!
-	private var commaButton: KeyboardKey!
+	private var emojiButton: KeyboardKey!
+	private var emojiPanel: EmojiKeyboardView!
+	private var emojiMode = false
 	private var symbolPageButton: KeyboardKey!
 	private var deleteButton: KeyboardKey!
 	private var spaceButton: KeyboardKey!
@@ -771,29 +785,16 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			self.render()
 		}
 		layoutButton.sound = .modifier
-		commaButton = addKey("，", size: 20) { [weak self] in
-			guard let self else { return }
-			if self.engine.view.unicode {
-				self.perform("key", key: .text, text: ",")
-				return
-			}
-			if self.symbols {
-				self.resetShift()
-				self.symbols = false
-				self.extraSymbols = false
-			}
-			self.perform("literal", text: "，")
+		emojiButton = addKey("", size: 20) { [weak self] in
+			guard let self, !self.engine.view.unicode else { return }
+			self.enterEmojiPanel()
 		}
 		let unicodePress = UILongPressGestureRecognizer(target: self, action: #selector(handleUnicodePress(_:)))
 		unicodePress.minimumPressDuration = 0.45
 		unicodePress.allowableMovement = 24
 		unicodePress.delegate = self
-		commaButton.addGestureRecognizer(unicodePress)
-		commaHint.text = "u"
-		commaHint.font = .systemFont(ofSize: 11)
-		commaHint.textColor = .tertiaryLabel
-		commaHint.isUserInteractionEnabled = false
-		commaButton.addSubview(commaHint)
+		emojiButton.addGestureRecognizer(unicodePress)
+		emojiButton.dimIconInDarkMode = true
 		symbolPageButton = addKey("", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
 			if self.symbols {
@@ -832,6 +833,13 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		spaceHint.font = .systemFont(ofSize: 12)
 		spaceHint.textColor = .tertiaryLabel
 		spaceButton.addSubview(spaceHint)
+		emojiPanel = EmojiKeyboardView()
+		emojiPanel.isHidden = true
+		emojiPanel.onReturn = { [weak self] in self?.leaveEmojiPanel() }
+		emojiPanel.onSelect = { [weak self] emoji in self?.selectEmoji(emoji) }
+		emojiPanel.onDelete = { [weak self] in self?.deleteEmoji() }
+		emojiPanel.onFeedback = { [weak self] sound in self?.feedback?.keyDown(sound) }
+		contentView.addSubview(emojiPanel)
 		render()
 	}
 
@@ -910,16 +918,50 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		}
 	}
 
+	private func enterEmojiPanel() {
+		guard !emojiMode, !engine.view.composing else { return }
+		hideTonePopup()
+		if !engine.view.code.isEmpty {
+			if engine.view.total > 0 {
+				perform("commit")
+			} else {
+				perform("key", key: .enter)
+			}
+		}
+		resetShift()
+		emojiMode = true
+		emojiPanel.loadIfNeeded()
+		render()
+	}
+
+	private func leaveEmojiPanel() {
+		guard emojiMode else { return }
+		emojiMode = false
+		render()
+	}
+
+	private func selectEmoji(_ emoji: String) {
+		guard emojiMode else { return }
+		perform("emoji", text: emoji)
+	}
+
+	private func deleteEmoji() {
+		guard emojiMode else { return }
+		perform("key", key: .backspace)
+	}
+
 	func beginUnicodeSearch() {
 		hideTonePopup()
 		resetShift()
 		symbols = false
 		extraSymbols = false
+		emojiMode = false
 		perform("unicode")
 	}
 
 	@objc private func handleUnicodePress(_ gesture: UILongPressGestureRecognizer) {
 		guard gesture.state == .began, !engine.view.composing, !engine.view.unicode else { return }
+		feedback?.haptic()
 		beginUnicodeSearch()
 	}
 
@@ -928,7 +970,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		if key === spaceButton {
 			return !engine.view.composing && !engine.view.unicode && engine.view.code.isEmpty && !key.isHidden
 		}
-		if key === commaButton {
+		if key === emojiButton {
 			return !engine.view.composing && !engine.view.unicode && !key.isHidden
 		}
 		guard !key.toneOptions.isEmpty else { return true }
@@ -1225,8 +1267,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let returnWidth = pitch * 2.4 - gap
 		layoutButton.frame = CGRect(x: margin, y: lastY, width: smallWidth, height: keyHeight)
 		returnButton.frame = CGRect(x: width - margin - returnWidth, y: lastY, width: returnWidth, height: keyHeight)
-		commaButton.frame = CGRect(x: layoutButton.frame.maxX + gap, y: lastY, width: smallWidth, height: keyHeight)
-		let spaceX = commaButton.frame.maxX + gap
+		emojiButton.frame = CGRect(x: layoutButton.frame.maxX + gap, y: lastY, width: smallWidth, height: keyHeight)
+		let spaceX = emojiButton.frame.maxX + gap
 		spaceButton.frame = CGRect(x: spaceX, y: lastY, width: returnButton.frame.minX - gap - spaceX, height: keyHeight)
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
@@ -1238,7 +1280,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		for key in letterRows.flatMap({ $0 }) + symbolRows.flatMap({ $0 }) {
 			key.capInsets = .zero
 		}
-		for key in [symbolPageButton, deleteButton, layoutButton, commaButton, spaceButton, returnButton, savePhrase, globe] {
+		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton, savePhrase, globe] {
 			key?.capInsets = .zero
 		}
 		func fillGaps(_ keys: [KeyboardKey], top: CGFloat, bottom: CGFloat) {
@@ -1261,11 +1303,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			fillGaps(activeRows[index], top: top, bottom: halfRowGap)
 		}
 		fillGaps([symbolPageButton] + activeRows[2] + [deleteButton], top: halfRowGap, bottom: halfRowGap)
-		fillGaps([layoutButton, commaButton, spaceButton, returnButton], top: halfRowGap, bottom: 0)
+		fillGaps([layoutButton, emojiButton, spaceButton, returnButton], top: halfRowGap, bottom: 0)
 		let spaceCap = spaceButton.bounds.inset(by: spaceButton.capInsets)
-		let commaCap = commaButton.bounds.inset(by: commaButton.capInsets)
 		spaceHint.frame = CGRect(x: spaceCap.maxX - 20, y: spaceCap.maxY - 18, width: 15, height: 15)
-		commaHint.frame = CGRect(x: commaCap.maxX - 17, y: commaCap.maxY - 18, width: 12, height: 15)
 
 		let candidateMargin: CGFloat = 3
 		let phraseTop = canCompensate ? topInset : candidateMargin
@@ -1284,6 +1324,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		externalButton.frame = CGRect(x: width - margin - shortcut, y: candidateTop, width: shortcut, height: candidateHeight)
 		candidateBar.frame = CGRect(x: margin, y: candidateTop, width: max(0, width - margin * 2 - shortcut), height: candidateHeight)
 		candidateBar.collectionViewLayout.invalidateLayout()
+		if emojiPanel != nil {
+			emojiPanel.frame = contentView.bounds
+		}
 	}
 
 	private func symbolValue(row: Int, index: Int) -> String {
@@ -1432,6 +1475,31 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private func render() {
 		let current = engine.view
 		let unicodeMode = current.unicode
+		if emojiMode {
+			if unicodeMode || current.composing {
+				emojiMode = false
+			} else {
+				emojiPanel.isHidden = false
+				candidateBar.isHidden = true
+				externalButton.isHidden = true
+				errorLabel.isHidden = true
+				phraseLabel.isHidden = true
+				savePhrase.isHidden = true
+				for key in letterRows.flatMap({ $0 }) + symbolRows.flatMap({ $0 }) {
+					key.isHidden = true
+				}
+				for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton, savePhrase, globe] {
+					key?.isHidden = true
+				}
+				view.setNeedsLayout()
+				return
+			}
+		}
+		emojiPanel.isHidden = true
+		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton] {
+			key?.isHidden = false
+		}
+		globe.isHidden = !showsGlobeKey
 		if unicodeMode {
 			syncUnicodeSearch(current.query)
 		} else {
@@ -1444,7 +1512,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		savePhrase.isHidden = !editingPhrase
 		savePhrase.isEnabled = current.canSave
 		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : (!editingPhrase || current.canSave)
-		for button in [layoutButton, symbolPageButton, commaButton] {
+		for button in [layoutButton, symbolPageButton, emojiButton] {
 			button?.isEnabled = !editingPhrase
 		}
 		var message = current.error
@@ -1513,6 +1581,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			}
 		}
 		layoutButton.setTitle(symbols ? (unicodeMode ? "字母" : "五笔") : "123", for: .normal)
+		emojiButton.icon("face.smiling", label: "表情符号")
+		emojiButton.accessibilityIdentifier = "taosu-emoji"
 		if symbols {
 			let title = extraSymbols ? "123" : "#+="
 			symbolPageButton.setImage(nil, for: .normal)
@@ -1526,8 +1596,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			symbolPageButton.accessibilityValue = shift == .locked ? "已锁定" : active ? "单次" : nil
 			symbolPageButton.isSelected = shift == .locked
 		}
-		commaButton.setTitle(unicodeMode ? "," : "，", for: .normal)
-		commaHint.isHidden = unicodeMode
 		spaceHint.isHidden = unicodeMode
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
@@ -1603,6 +1671,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		endCursorTracking()
 		hideTonePopup()
 		resetShift()
+		emojiMode = false
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		render()
@@ -1634,6 +1703,329 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		} catch {
 			errorLabel.text = "无法读取同步设置，请在桃酥 App 中检查"
 			errorLabel.isHidden = false
+		}
+	}
+}
+
+// Paged emoji palette inside the keyboard. Selecting an emoji commits it and
+// keeps the palette open; the bottom-left key returns to the Wubi keyboard.
+private final class EmojiKeyboardView: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+	private struct Group {
+		let title: String
+		let icon: String
+		let emojis: [String]
+	}
+
+	private final class GridCell: UICollectionViewCell {
+		let label = UILabel()
+
+		override init(frame: CGRect) {
+			super.init(frame: frame)
+			contentView.layer.cornerRadius = 8
+			contentView.layer.cornerCurve = .continuous
+			label.textAlignment = .center
+			label.font = .systemFont(ofSize: 30)
+			label.adjustsFontSizeToFitWidth = true
+			label.minimumScaleFactor = 0.7
+			contentView.addSubview(label)
+		}
+
+		required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+		override func layoutSubviews() {
+			super.layoutSubviews()
+			label.frame = contentView.bounds.insetBy(dx: 2, dy: 2)
+		}
+
+		override var isHighlighted: Bool {
+			didSet {
+				contentView.backgroundColor = isHighlighted ? UIColor.label.withAlphaComponent(0.12) : .clear
+			}
+		}
+
+		func configure(_ emoji: String, index: Int) {
+			label.text = emoji
+			isAccessibilityElement = true
+			accessibilityLabel = emoji
+			accessibilityIdentifier = "taosu-emoji-\(index)"
+			accessibilityTraits = .button
+		}
+	}
+
+	private final class GridLayout: UICollectionViewLayout {
+		struct Page {
+			let start: Int
+			let count: Int
+		}
+		var pages: [Page] = [] { didSet { invalidateLayout() } }
+		var columns = 8
+		var rows = 4
+
+		override var collectionViewContentSize: CGSize {
+			guard let collectionView else { return .zero }
+			let width = CGFloat(max(1, pages.count)) * collectionView.bounds.width
+			return CGSize(width: pages.isEmpty ? collectionView.bounds.width : width, height: collectionView.bounds.height)
+		}
+
+		private func attributes(pageIndex: Int, local: Int) -> UICollectionViewLayoutAttributes? {
+			guard let collectionView, pages.indices.contains(pageIndex) else { return nil }
+			let width = collectionView.bounds.width
+			let height = collectionView.bounds.height
+			guard width > 0, height > 0 else { return nil }
+			let page = pages[pageIndex]
+			let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: page.start + local, section: 0))
+			let cellWidth = width / CGFloat(max(1, columns))
+			let cellHeight = height / CGFloat(max(1, rows))
+			let column = local % max(1, columns)
+			let row = local / max(1, columns)
+			attributes.frame = CGRect(x: CGFloat(pageIndex) * width + CGFloat(column) * cellWidth,
+				y: CGFloat(row) * cellHeight, width: cellWidth, height: cellHeight)
+			return attributes
+		}
+
+		override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
+			guard let collectionView, collectionView.bounds.width > 0, !pages.isEmpty else { return [] }
+			let width = collectionView.bounds.width
+			let first = max(0, Int(floor(rect.minX / width)))
+			let last = min(pages.count - 1, Int(floor(max(rect.minX, rect.maxX - 0.001) / width)))
+			guard first <= last else { return [] }
+			var result: [UICollectionViewLayoutAttributes] = []
+			for pageIndex in first...last {
+				for local in 0..<pages[pageIndex].count {
+					if let item = attributes(pageIndex: pageIndex, local: local) { result.append(item) }
+				}
+			}
+			return result
+		}
+
+		override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+			guard let pageIndex = pages.firstIndex(where: {
+				indexPath.item >= $0.start && indexPath.item < $0.start + $0.count
+			}) else { return nil }
+			return attributes(pageIndex: pageIndex, local: indexPath.item - pages[pageIndex].start)
+		}
+	}
+
+	var onReturn: (() -> Void)?
+	var onSelect: ((String) -> Void)?
+	var onDelete: (() -> Void)?
+	var onFeedback: ((KeyboardFeedback.Sound) -> Void)?
+
+	private static let emojiFont = CTFontCreateWithName("AppleColorEmoji" as CFString, 30, nil)
+
+	private static func isRenderable(_ emoji: String) -> Bool {
+		guard let scalar = emoji.unicodeScalars.first else { return false }
+		// ASCII keycap bases fall back to the system text font.
+		if scalar.value < 0x2000 { return true }
+		var characters = Array(String(scalar).utf16)
+		var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+		return CTFontGetGlyphsForCharacters(emojiFont, &characters, &glyphs, characters.count)
+	}
+
+	private let gridLayout = GridLayout()
+	private lazy var collectionView: UICollectionView = {
+		let view = UICollectionView(frame: .zero, collectionViewLayout: gridLayout)
+		view.dataSource = self
+		view.delegate = self
+		view.register(GridCell.self, forCellWithReuseIdentifier: "emoji")
+		view.backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
+		view.showsHorizontalScrollIndicator = false
+		view.showsVerticalScrollIndicator = false
+		view.isPagingEnabled = true
+		view.contentInsetAdjustmentBehavior = .never
+		view.delaysContentTouches = false
+		view.accessibilityIdentifier = "taosu-emoji-grid"
+		if #available(iOS 26.0, *) {
+			view.topEdgeEffect.isHidden = true
+			view.bottomEdgeEffect.isHidden = true
+			view.leftEdgeEffect.isHidden = true
+			view.rightEdgeEffect.isHidden = true
+		}
+		return view
+	}()
+	private var returnKey: KeyboardKey!
+	private var deleteKey: KeyboardKey!
+	private var categoryKeys: [KeyboardKey] = []
+	private var groups: [Group] = []
+	private var allEmojis: [String] = []
+	private var pageGroups: [Int] = []
+	private var firstPageForGroup: [Int] = []
+	private var currentPage = 0
+	private var selectedGroup = 0
+	private var lastColumns = 0
+	private var lastRows = 0
+	private var loaded = false
+
+	override init(frame: CGRect) {
+		super.init(frame: frame)
+		// Touch routing in the keyboard host only follows rendered pixels; a
+		// 1/255 alpha keeps blank grid areas swipeable without being visible.
+		backgroundColor = UIColor(white: 1, alpha: 1.0 / 255.0)
+		accessibilityIdentifier = "taosu-emoji-panel"
+		addSubview(collectionView)
+		returnKey = KeyboardKey("五笔", style: .plain, size: 17) { [weak self] in self?.onReturn?() }
+		returnKey.onTouchDown = { [weak self] in self?.onFeedback?(.modifier) }
+		returnKey.accessibilityLabel = "返回五笔"
+		returnKey.accessibilityIdentifier = "taosu-emoji-return"
+		addSubview(returnKey)
+		deleteKey = KeyboardKey("", style: .plain) { [weak self] in self?.onDelete?() }
+		deleteKey.onTouchDown = { [weak self] in self?.onFeedback?(.delete) }
+		deleteKey.icon("delete.left", label: "退格")
+		deleteKey.accessibilityIdentifier = "taosu-emoji-delete"
+		addSubview(deleteKey)
+	}
+
+	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+	func loadIfNeeded() {
+		guard !loaded else { return }
+		loaded = true
+		let metadata: [String: (title: String, icon: String)] = [
+			"Smileys & Emotion": ("笑脸", "😀"),
+			"People & Body": ("人物", "👋"),
+			"Animals & Nature": ("动物", "🐻"),
+			"Food & Drink": ("食物", "🍎"),
+			"Travel & Places": ("旅行", "✈️"),
+			"Activities": ("活动", "⚽️"),
+			"Objects": ("物品", "💡"),
+			"Symbols": ("符号", "❤️"),
+			"Flags": ("旗帜", "🏁")
+		]
+		for group in MobileEngine.emojiGroups() where !group.emojis.isEmpty {
+			let emojis = group.emojis.filter(Self.isRenderable)
+			guard !emojis.isEmpty else { continue }
+			let info = metadata[group.name] ?? (group.name, "•")
+			groups.append(Group(title: info.title, icon: info.icon, emojis: emojis))
+		}
+		for (index, group) in groups.enumerated() {
+			let key = KeyboardKey(group.icon, style: .plain, size: 20) { [weak self] in
+				self?.jump(toGroup: index)
+			}
+			key.onTouchDown = { [weak self] in self?.onFeedback?(.modifier) }
+			key.accessibilityLabel = group.title
+			key.accessibilityIdentifier = "taosu-emoji-category-\(index)"
+			categoryKeys.append(key)
+			addSubview(key)
+		}
+		updateCategorySelection()
+		setNeedsLayout()
+	}
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		guard bounds.width > 0, bounds.height > 0 else { return }
+		let barHeight = min(46, max(34, bounds.height * 0.2))
+		let gridHeight = max(1, bounds.height - barHeight)
+		let gridFrame = CGRect(x: 0, y: 0, width: bounds.width, height: gridHeight)
+		if collectionView.frame != gridFrame { collectionView.frame = gridFrame }
+		layoutBar(y: gridHeight, height: barHeight)
+		guard loaded, !groups.isEmpty else { return }
+		let columns = bounds.width > 600 ? 12 : 8
+		let rows = max(2, Int((gridHeight - 4) / 44))
+		if columns != lastColumns || rows != lastRows || allEmojis.isEmpty {
+			rebuildPages(columns: columns, rows: rows)
+		}
+	}
+
+	private func layoutBar(y: CGFloat, height: CGFloat) {
+		let margin: CGFloat = 4
+		let returnWidth = min(64, max(48, bounds.width * 0.14))
+		let deleteWidth = min(52, max(40, bounds.width * 0.11))
+		returnKey.frame = CGRect(x: margin, y: y, width: returnWidth, height: height)
+		deleteKey.frame = CGRect(x: bounds.width - margin - deleteWidth, y: y, width: deleteWidth, height: height)
+		let start = returnKey.frame.maxX + 1
+		let end = deleteKey.frame.minX - 1
+		let count = categoryKeys.count
+		guard count > 0, end > start else { return }
+		let width = (end - start) / CGFloat(count)
+		for (index, key) in categoryKeys.enumerated() {
+			key.frame = CGRect(x: start + CGFloat(index) * width, y: y, width: width, height: height)
+		}
+	}
+
+	private func rebuildPages(columns: Int, rows: Int) {
+		lastColumns = columns
+		lastRows = rows
+		let capacity = max(1, columns * rows)
+		var pages: [GridLayout.Page] = []
+		var emojis: [String] = []
+		var groupsOnPage: [Int] = []
+		var firstPages = Array(repeating: 0, count: groups.count)
+		var seen = Set<Int>()
+		for (groupIndex, group) in groups.enumerated() {
+			var cursor = 0
+			while cursor < group.emojis.count {
+				let end = min(cursor + capacity, group.emojis.count)
+				if seen.insert(groupIndex).inserted { firstPages[groupIndex] = pages.count }
+				pages.append(GridLayout.Page(start: emojis.count, count: end - cursor))
+				emojis.append(contentsOf: group.emojis[cursor..<end])
+				groupsOnPage.append(groupIndex)
+				cursor = end
+			}
+		}
+		allEmojis = emojis
+		pageGroups = groupsOnPage
+		firstPageForGroup = firstPages
+		gridLayout.columns = columns
+		gridLayout.rows = rows
+		gridLayout.pages = pages
+		collectionView.reloadData()
+		collectionView.collectionViewLayout.invalidateLayout()
+		if !firstPageForGroup.indices.contains(selectedGroup) { selectedGroup = 0 }
+		let page = firstPageForGroup.indices.contains(selectedGroup) ? firstPageForGroup[selectedGroup] : 0
+		currentPage = page
+		collectionView.setContentOffset(CGPoint(x: CGFloat(page) * collectionView.bounds.width, y: 0), animated: false)
+		updateCategorySelection()
+		updatePageIndicator()
+	}
+
+	private func jump(toGroup index: Int, animated: Bool = false) {
+		guard firstPageForGroup.indices.contains(index), collectionView.bounds.width > 0 else { return }
+		selectedGroup = index
+		let page = firstPageForGroup[index]
+		currentPage = page
+		updateCategorySelection()
+		updatePageIndicator()
+		collectionView.setContentOffset(CGPoint(x: CGFloat(page) * collectionView.bounds.width, y: 0), animated: animated)
+	}
+
+	private func updatePageIndicator() {
+		accessibilityValue = "第 \(currentPage + 1) 页"
+	}
+
+	private func updateCategorySelection() {
+		for (index, key) in categoryKeys.enumerated() {
+			key.isSelected = index == selectedGroup
+		}
+	}
+
+	func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+		allEmojis.count
+	}
+
+	func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+		let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "emoji", for: indexPath) as! GridCell
+		cell.configure(allEmojis[indexPath.item], index: indexPath.item)
+		return cell
+	}
+
+	func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+		guard allEmojis.indices.contains(indexPath.item) else { return }
+		onFeedback?(.input)
+		onSelect?(allEmojis[indexPath.item])
+	}
+
+	func scrollViewDidScroll(_ scrollView: UIScrollView) {
+		guard scrollView === collectionView, scrollView.bounds.width > 0, !pageGroups.isEmpty else { return }
+		let page = min(pageGroups.count - 1, max(0, Int((scrollView.contentOffset.x + scrollView.bounds.width / 2) / scrollView.bounds.width)))
+		if page != currentPage {
+			currentPage = page
+			updatePageIndicator()
+		}
+		let group = pageGroups[page]
+		if group != selectedGroup {
+			selectedGroup = group
+			updateCategorySelection()
 		}
 	}
 }

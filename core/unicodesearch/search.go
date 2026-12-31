@@ -187,6 +187,66 @@ type ranked struct {
 	score int
 }
 
+// EmojiGroup is a display group from the Unicode emoji ordering.
+type EmojiGroup struct {
+	Name   string   `json:"name"`
+	Emojis []string `json:"emojis"`
+}
+
+// EmojiGroups returns fully-qualified, base emoji in Unicode keyboard order.
+// Skin-tone variants are omitted; the palette shows the unmodified emoji.
+func EmojiGroups() ([]EmojiGroup, error) {
+	file, err := openData("emoji-test.txt")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	var groups []EmojiGroup
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if name, ok := strings.CutPrefix(line, "# group:"); ok {
+			groups = append(groups, EmojiGroup{Name: strings.TrimSpace(name)})
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") || len(groups) == 0 {
+			continue
+		}
+		codes, rest, _ := strings.Cut(line, ";")
+		status, _, _ := strings.Cut(rest, "#")
+		if strings.TrimSpace(status) != "fully-qualified" {
+			continue
+		}
+		var text strings.Builder
+		skinTone := false
+		for _, field := range strings.Fields(codes) {
+			r, err := parseHex(field)
+			if err != nil {
+				return nil, err
+			}
+			if r >= 0x1F3FB && r <= 0x1F3FF {
+				skinTone = true
+				break
+			}
+			text.WriteRune(r)
+		}
+		if skinTone {
+			continue
+		}
+		groups[len(groups)-1].Emojis = append(groups[len(groups)-1].Emojis, text.String())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	nonEmpty := groups[:0]
+	for _, group := range groups {
+		if len(group.Emojis) > 0 {
+			nonEmpty = append(nonEmpty, group)
+		}
+	}
+	return nonEmpty, nil
+}
+
 // Search returns up to limit results in relevance order.
 func Search(query string, limit int) ([]Result, error) {
 	raw := strings.TrimSpace(query)

@@ -94,7 +94,13 @@ precondition(MobileEngine.unicodeResults(query: "+1F600").first?.text == "😀")
 precondition(MobileEngine.unicodeResults(query: "u?").isEmpty)
 let faceResults = MobileEngine.unicodeResults(query: "face")
 precondition(faceResults.count > 1 && faceResults.contains { $0.name.lowercased().contains("face") })
+let emojiGroups = MobileEngine.emojiGroups()
+precondition(emojiGroups.count >= 8 && emojiGroups[0].emojis.first == "😀")
+precondition(emojiGroups.flatMap(\.emojis).contains("👩‍💻"))
+let emojiEngine = MobileEngine()
+precondition(emojiEngine.request("emoji", text: "👩‍💻").commit == "👩‍💻")
 print("PASS: Unicode 搜索查询、码位输入、结果提交及退出")
+print("PASS: 表情分组读取及多码位表情提交")
 
 print("PASS: zm 造词、隐藏预编辑、保存失败保留草稿及退格退出")
 

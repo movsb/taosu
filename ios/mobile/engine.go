@@ -99,6 +99,8 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 		switch {
 		case action == "save" || action == "key" && key == core.Enter:
 			return e.save()
+		case action == "emoji":
+			return e.response(core.Result{}, "造词中不能输入表情符号")
 		case action == "literal" || action == "key" && key == core.Text && (len(text) != 1 || text[0] < 'a' || text[0] > 'z'):
 			return e.response(core.Result{}, "造词仅支持汉字")
 		case action == "key" && key == core.Backspace && e.engine.Code() == "":
@@ -159,6 +161,14 @@ func (e *Engine) Request(action string, key core.Key, text string) Response {
 		if !utf8.ValidString(text) || utf8.RuneCountInString(text) != 1 {
 			return e.response(core.Result{}, "无效字符")
 		}
+		result = e.engine.Handle(core.Event{Key: core.Space})
+		result.Handled = true
+		result.Commit += text
+	case "emoji":
+		if !utf8.ValidString(text) || text == "" {
+			return e.response(core.Result{}, "无效字符")
+		}
+		// Like a literal punctuation key, commit a pending selection first.
 		result = e.engine.Handle(core.Event{Key: core.Space})
 		result.Handled = true
 		result.Commit += text
