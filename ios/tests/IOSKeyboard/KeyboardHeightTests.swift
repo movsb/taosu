@@ -68,6 +68,69 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
 	}
 
+	func testShiftInputsUppercaseOnceAndDoubleTapLocks() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		controller.loadViewIfNeeded()
+		let root = controller.view!
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let keys = content.subviews.compactMap { $0 as? UIButton }
+		let shift = try XCTUnwrap(keys.first { $0.accessibilityIdentifier == "taosu-shift" })
+		XCTAssertEqual(shift.accessibilityLabel, "大写")
+		XCTAssertNil(shift.currentTitle)
+		func tap(_ title: String) throws {
+			let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == title })
+			key.sendActions(for: .touchUpInside)
+		}
+		shift.sendActions(for: .touchUpInside)
+		XCTAssertEqual(shift.accessibilityValue, "单次")
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "A" })
+		XCTAssertNil(keys.first { !$0.isHidden && $0.currentTitle == "a" })
+		try tap("A")
+		XCTAssertEqual(controller.document.committed, "A")
+		XCTAssertNil(controller.document.marked)
+		XCTAssertNil(shift.accessibilityValue)
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "a" })
+		try tap("b")
+		XCTAssertEqual(controller.document.marked, "b")
+		controller.textWillChange(nil)
+		XCTAssertEqual(controller.document.committed, "Ab")
+
+		shift.sendActions(for: .touchUpInside)
+		shift.sendActions(for: .touchUpInside)
+		XCTAssertEqual(shift.accessibilityValue, "已锁定")
+		XCTAssertTrue(shift.isSelected)
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "H" })
+		try tap("H")
+		try tap("I")
+		XCTAssertEqual(controller.document.committed, "AbHI")
+		XCTAssertNil(controller.document.marked)
+		shift.sendActions(for: .touchUpInside)
+		XCTAssertNil(shift.accessibilityValue)
+		XCTAssertFalse(shift.isSelected)
+		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "c" })
+		try tap("c")
+		XCTAssertEqual(controller.document.marked, "c")
+		controller.textWillChange(nil)
+		XCTAssertEqual(controller.document.committed, "AbHIc")
+
+		// Entering the symbol page clears a pending one-shot shift; the same key
+		// still toggles between digits and the extra symbol page there.
+		shift.sendActions(for: .touchUpInside)
+		try tap("123")
+		XCTAssertEqual(shift.currentTitle, "#+=")
+		XCTAssertNil(shift.image(for: .normal))
+		shift.sendActions(for: .touchUpInside)
+		XCTAssertEqual(shift.currentTitle, "123")
+		try tap("五笔")
+		XCTAssertEqual(shift.accessibilityLabel, "大写")
+		try tap("d")
+		XCTAssertEqual(controller.document.marked, "d")
+	}
+
 	func testToneOptionsCoverVowelsAndUmlaut() {
 		XCTAssertEqual(KeyboardViewController.toneOptions["a"], ["ā", "á", "ǎ", "à"])
 		XCTAssertEqual(KeyboardViewController.toneOptions["e"], ["ē", "é", "ě", "è"])

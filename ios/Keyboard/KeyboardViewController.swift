@@ -114,7 +114,9 @@ private final class KeyboardKey: UIButton {
 			// not opaque fills, so the host backdrop remains visible through them.
 			backgroundColor = isHighlighted || isTonePressed
 				? (dark ? UIColor(white: 1, alpha: 0.32) : UIColor(white: 0, alpha: 0.2))
-				: (dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 1, alpha: 0.8))
+				: isSelected
+					? (dark ? UIColor(white: 1, alpha: 0.3) : UIColor(white: 0, alpha: 0.14))
+					: (dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 1, alpha: 0.8))
 		}
 	}
 }
@@ -435,6 +437,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var deleteButton: KeyboardKey!
 	private var spaceButton: KeyboardKey!
 	private var returnButton: KeyboardKey!
+	private enum ShiftState { case off, once, locked }
+	private var shift = ShiftState.off
+	private var lastShiftTap: TimeInterval = 0
+	private static let shiftDoubleTapInterval: TimeInterval = 0.5
 	private var symbols = false
 	private var extraSymbols = false
 	private var deleteTimer: Timer?
@@ -521,6 +527,12 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				let value = String(character)
 				let key = addKey(value) { [weak self] in
 					guard let self else { return }
+					if self.shift != .off {
+						if self.shift == .once { self.shift = .off }
+						self.lastShiftTap = 0
+						self.perform("literal", text: value.uppercased())
+						return
+					}
 					self.perform("key", key: .text, text: value)
 				}
 				if let options = Self.toneOptions[character] {
@@ -542,6 +554,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 					let value = self.symbolValue(for: value)
 					// Like the system Wubi keyboard, symbols return to letters but digits stay.
 					if !value.allSatisfy({ $0.isNumber }) {
+						self.resetShift()
 						self.symbols = false
 						self.extraSymbols = false
 					}
@@ -555,6 +568,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 		layoutButton = addKey("123", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
+			self.resetShift()
 			self.symbols.toggle()
 			self.extraSymbols = false
 			self.render()
@@ -563,18 +577,24 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		commaButton = addKey("，", size: 20) { [weak self] in
 			guard let self else { return }
 			if self.symbols {
+				self.resetShift()
 				self.symbols = false
 				self.extraSymbols = false
 			}
 			self.perform("literal", text: "，")
 		}
-		symbolPageButton = addKey("#+=", style: .function, size: 16) { [weak self] in
+		symbolPageButton = addKey("", style: .function, size: 16) { [weak self] in
 			guard let self else { return }
-			if self.symbols { self.extraSymbols.toggle() }
-			else { self.symbols = true; self.extraSymbols = true }
-			self.render()
+			if self.symbols {
+				self.extraSymbols.toggle()
+				self.render()
+			} else {
+				self.toggleShift()
+				self.render()
+			}
 		}
 		symbolPageButton.sound = .modifier
+		symbolPageButton.accessibilityIdentifier = "taosu-shift"
 		deleteButton = addKey("", style: .function) { [weak self] in self?.perform("key", key: .backspace) }
 		deleteButton.sound = .delete
 		deleteButton.icon("delete.left", label: "退格")
@@ -666,7 +686,31 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
 		guard let key = gestureRecognizer.view as? KeyboardKey, !key.toneOptions.isEmpty else { return true }
-		return !symbols && !engine.view.composing && !key.isHidden
+		return shift == .off && !symbols && !engine.view.composing && !key.isHidden
+	}
+
+	private func resetShift() {
+		shift = .off
+		lastShiftTap = 0
+	}
+
+	private func toggleShift() {
+		let now = ProcessInfo.processInfo.systemUptime
+		switch shift {
+		case .off:
+			shift = .once
+			lastShiftTap = now
+		case .once:
+			if now - lastShiftTap <= Self.shiftDoubleTapInterval {
+				shift = .locked
+			} else {
+				shift = .off
+			}
+			lastShiftTap = 0
+		case .locked:
+			shift = .off
+			lastShiftTap = 0
+		}
 	}
 
 	private func addKey(_ title: String, style: KeyboardKey.Style = .letter, size: CGFloat = 25, action: @escaping () -> Void) -> KeyboardKey {
@@ -952,7 +996,15 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		scheduleLookup(current.composing || symbols || !current.error.isEmpty ? "" : current.code)
 		externalButton.isHidden = externalWords.isEmpty || current.total == 0
 		candidateBar.update(words: current.candidates ?? [], external: externalWords, code: current.code)
-		for row in letterRows { for key in row { key.isHidden = symbols } }
+		let letterValues = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+		for (rowIndex, row) in letterRows.enumerated() {
+			let letters = Array(letterValues[rowIndex])
+			for (index, key) in row.enumerated() {
+				key.isHidden = symbols
+				let title = String(letters[index])
+				key.setTitle(shift == .off ? title : title.uppercased(), for: .normal)
+			}
+		}
 		let symbolValues = ["1234567890", "-/:;()¥&@\"", "。，？！、"]
 		for (rowIndex, row) in symbolRows.enumerated() {
 			for (index, key) in row.enumerated() {
@@ -961,7 +1013,19 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			}
 		}
 		layoutButton.setTitle(symbols ? "五笔" : "123", for: .normal)
-		symbolPageButton.setTitle(symbols ? (extraSymbols ? "123" : "#+=") : "符", for: .normal)
+		if symbols {
+			let title = extraSymbols ? "123" : "#+="
+			symbolPageButton.setImage(nil, for: .normal)
+			symbolPageButton.setTitle(title, for: .normal)
+			symbolPageButton.accessibilityLabel = title
+			symbolPageButton.accessibilityValue = nil
+			symbolPageButton.isSelected = false
+		} else {
+			let active = shift != .off
+			symbolPageButton.icon(active ? "shift.fill" : "shift", label: "大写")
+			symbolPageButton.accessibilityValue = shift == .locked ? "已锁定" : active ? "单次" : nil
+			symbolPageButton.isSelected = shift == .locked
+		}
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
 		let returnTitle = active ? "原码" : titles[textDocumentProxy.returnKeyType ?? .default] ?? "换行"
@@ -996,6 +1060,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		stopDeleting()
 		guard !updatingText else { return }
 		hideTonePopup()
+		resetShift()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		if isViewLoaded { render() }
@@ -1011,6 +1076,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		TaosuSync(nil, nil)
 		stopDeleting()
 		hideTonePopup()
+		resetShift()
 		composition.finish(proxy: textDocumentProxy)
 		_ = engine.request("discard")
 		render()

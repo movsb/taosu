@@ -286,6 +286,43 @@ final class KeyboardWindowTests: XCTestCase {
 		capture("五笔键盘回车提交原编码", app: app)
 	}
 
+	func testShiftInputsUppercaseAndLocks() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		XCTAssertFalse(app.buttons["符"].exists)
+		let shift = app.buttons["大写"]
+		XCTAssertTrue(shift.exists)
+		XCTAssertEqual(shift.value as? String, nil)
+		shift.tap()
+		XCTAssertEqual(shift.value as? String, "单次")
+		XCTAssertTrue(app.buttons["A"].waitForExistence(timeout: 2))
+		XCTAssertFalse(app.buttons["a"].exists)
+		app.buttons["A"].tap()
+		XCTAssertEqual(field.value as? String, "A")
+		XCTAssertEqual(shift.value as? String, nil)
+		XCTAssertTrue(app.buttons["a"].waitForExistence(timeout: 2))
+		shift.doubleTap()
+		XCTAssertEqual(shift.value as? String, "已锁定")
+		XCTAssertTrue(app.buttons["H"].waitForExistence(timeout: 2))
+		app.buttons["H"].tap()
+		app.buttons["I"].tap()
+		XCTAssertEqual(field.value as? String, "AHI")
+		shift.tap()
+		XCTAssertEqual(shift.value as? String, nil)
+		XCTAssertTrue(app.buttons["b"].waitForExistence(timeout: 2))
+		app.buttons["b"].tap()
+		let rawReturn = app.buttons["原码"]
+		XCTAssertTrue(rawReturn.waitForExistence(timeout: 5))
+		rawReturn.tap()
+		XCTAssertEqual(field.value as? String, "AHIb")
+		capture("上箭头大写输入，双击锁定", app: app)
+	}
+
 	func testSymbolReturnsToWubi() {
 		continueAfterFailure = false
 		let app = XCUIApplication()

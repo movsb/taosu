@@ -147,6 +147,15 @@ func TestToneLiteralInput(t *testing.T) {
 			t.Fatalf("声调字符 %s：%+v", tone, r)
 		}
 	}
+	for _, upper := range []string{"A", "H", "I"} {
+		if r := e.Request("literal", 0, upper); r.Commit != upper || r.Error != "" || r.Code != "" {
+			t.Fatalf("大写字符 %s：%+v", upper, r)
+		}
+	}
+	typeText(e, "imde")
+	if r := e.Request("literal", 0, "A"); r.Commit != "没有A" || r.Code != "" {
+		t.Fatalf("待选时输入大写应先提交候选：%+v", r)
+	}
 }
 
 func TestContinuousCandidatesLimitedTo30(t *testing.T) {
