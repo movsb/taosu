@@ -1,4 +1,6 @@
+import AVFoundation
 import AudioToolbox
+import CoreHaptics
 import UIKit
 
 // The keyboard root view must itself adopt UIInputViewAudioFeedback, so the
@@ -8,28 +10,120 @@ private final class KeyboardInputView: UIInputView, UIInputViewAudioFeedback {
 }
 
 private final class KeyboardFeedback {
-	enum Sound {
+	enum Sound: Hashable {
 		case input, delete, modifier
 
-		var systemSoundID: SystemSoundID? {
+		var fileName: String {
 			switch self {
-			case .input: return nil
+			case .input: return "key_press_click"
+			case .delete: return "key_press_delete"
+			case .modifier: return "key_press_modifier"
+			}
+		}
+
+		var fallbackID: SystemSoundID {
+			switch self {
+			case .input: return 1104
 			case .delete: return 1155
 			case .modifier: return 1156
 			}
 		}
 	}
 
-	private let haptic = UIImpactFeedbackGenerator(style: .rigid)
+	private static let soundGain: Float = 1.2
+	private static let hapticIntensity: Float = 0.65
+
+	private let fallbackHaptic = UIImpactFeedbackGenerator(style: .rigid)
+	private var hapticEngine: CHHapticEngine?
+	private var hapticPlayer: CHHapticPatternPlayer?
+	private var soundIDs: [Sound: SystemSoundID] = [:]
 	var hapticsAvailable: Bool {
-		didSet { if hapticsAvailable { haptic.prepare() } }
+		didSet {
+			guard hapticsAvailable != oldValue else { return }
+			if hapticsAvailable {
+				prepareHaptics()
+			} else {
+				hapticEngine?.stop(completionHandler: nil)
+				hapticEngine = nil
+				hapticPlayer = nil
+			}
+		}
 	}
 	private var soundEnabled = true
 
 	init(hapticsAvailable: Bool) {
 		self.hapticsAvailable = hapticsAvailable
-		if hapticsAvailable { haptic.prepare() }
+		prepareSounds()
 		refreshSoundSetting()
+		if hapticsAvailable { prepareHaptics() }
+	}
+
+	deinit {
+		hapticEngine?.stop(completionHandler: nil)
+		for id in soundIDs.values { AudioServicesDisposeSystemSoundID(id) }
+	}
+
+	private func prepareSounds() {
+		for sound in [Sound.input, .delete, .modifier] {
+			if let id = Self.makeBoostedSound(fileName: sound.fileName, gain: Self.soundGain) {
+				soundIDs[sound] = id
+			}
+		}
+	}
+
+	private static func makeBoostedSound(fileName: String, gain: Float) -> SystemSoundID? {
+		let source = URL(fileURLWithPath: "/System/Library/Audio/UISounds/\(fileName).caf")
+		guard let input = try? AVAudioFile(forReading: source) else { return nil }
+		let format = input.processingFormat
+		let frames = AVAudioFrameCount(input.length)
+		guard frames > 0,
+			let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+			(try? input.read(into: buffer)) != nil,
+			let channels = buffer.floatChannelData else { return nil }
+		for channel in 0..<Int(format.channelCount) {
+			let samples = channels[channel]
+			for frame in 0..<Int(buffer.frameLength) {
+				samples[frame] = max(-1, min(1, samples[frame] * gain))
+			}
+		}
+		let destination = FileManager.default.temporaryDirectory.appendingPathComponent("taosu-\(fileName).wav")
+		try? FileManager.default.removeItem(at: destination)
+		do {
+			try autoreleasepool {
+				let output = try AVAudioFile(forWriting: destination, settings: input.fileFormat.settings)
+				try output.write(from: buffer)
+			}
+		} catch { return nil }
+		var id: SystemSoundID = 0
+		guard AudioServicesCreateSystemSoundID(destination as CFURL, &id) == kAudioServicesNoError else { return nil }
+		return id
+	}
+
+	private func prepareHaptics() {
+		guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
+			fallbackHaptic.prepare()
+			return
+		}
+		do {
+			let engine = try CHHapticEngine()
+			engine.playsHapticsOnly = true
+			engine.isAutoShutdownEnabled = false
+			engine.resetHandler = { [weak self] in
+				try? self?.hapticEngine?.start()
+			}
+			try engine.start()
+			let event = CHHapticEvent(eventType: .hapticTransient, parameters: [
+				CHHapticEventParameter(parameterID: .hapticIntensity, value: Self.hapticIntensity),
+				CHHapticEventParameter(parameterID: .hapticSharpness, value: 1.0),
+			], relativeTime: 0)
+			let pattern = try CHHapticPattern(events: [event], parameters: [])
+			hapticPlayer = try engine.makePlayer(with: pattern)
+			hapticEngine = engine
+		} catch {
+			hapticEngine = nil
+			hapticPlayer = nil
+			fallbackHaptic.prepare()
+		}
 	}
 
 	func refreshSoundSetting() {
@@ -43,16 +137,24 @@ private final class KeyboardFeedback {
 	}
 
 	func keyDown(_ sound: Sound = .input) {
-		if let id = sound.systemSoundID {
-			if soundEnabled { AudioServicesPlaySystemSound(id) }
-		} else {
-			UIDevice.current.playInputClick()
+		if soundEnabled {
+			if let id = soundIDs[sound] {
+				AudioServicesPlaySystemSound(id)
+			} else if sound == .input {
+				UIDevice.current.playInputClick()
+			} else {
+				AudioServicesPlaySystemSound(sound.fallbackID)
+			}
 		}
 		if hapticsAvailable {
-			// System keyboard haptics are a short, crisp tap; .rigid is closer
-			// than the softer, longer .light waveform.
-			haptic.impactOccurred(intensity: 0.55)
-			haptic.prepare()
+			if let player = hapticPlayer {
+				do {
+					try player.start(atTime: CHHapticTimeImmediate)
+					return
+				} catch {}
+			}
+			fallbackHaptic.impactOccurred(intensity: CGFloat(Self.hapticIntensity))
+			fallbackHaptic.prepare()
 		}
 	}
 }
