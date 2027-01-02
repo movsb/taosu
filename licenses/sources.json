@@ -3,7 +3,7 @@
 	"licenses": {
 		"unicode-v3": {
 			"url": "https://www.unicode.org/license.txt",
-			"sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+			"sha256": "03a3b92269da0ea598414e4bd3a1684731ab824ee00c25069f1229c8df07210d"
 		},
 		"pinyin-data-mit": {
 			"url": "https://raw.githubusercontent.com/mozillazg/pinyin-data/master/LICENSE",
@@ -27,7 +27,7 @@
 			"url": "https://www.unicode.org/Public/18.0.0/ucd/",
 			"related_url": "https://github.com/unicode-org/cldr/tree/release-49/common/annotations",
 			"license": "unicode-v3",
-			"notice": "Copyright © 1991-2026 Unicode, Inc. 使用 DerivedName.txt、NameAliases.txt、emoji-test.txt 及 CLDR 英文注释；数据经过筛选和压缩。"
+			"notice": "Copyright © 1991-2027 Unicode, Inc. 使用 DerivedName.txt、NameAliases.txt、emoji-test.txt 及 CLDR 英文注释；数据经过筛选和压缩。"
 		},
 		{
 			"name": "pinyin-data",
