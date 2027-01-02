@@ -786,6 +786,50 @@ private final class CompositionDocument: NSObject, UITextDocumentProxy {
 
 @MainActor
 final class KeyboardCompositionTests: XCTestCase {
+	private final class UIKitDocument: NSObject, UITextDocumentProxy {
+		let editor = UITextView()
+		let documentIdentifier = UUID()
+		var documentContextBeforeInput: String? { (editor.text as NSString).substring(to: editor.selectedRange.location) }
+		var documentContextAfterInput: String? { (editor.text as NSString).substring(from: NSMaxRange(editor.selectedRange)) }
+		var selectedText: String? { editor.selectedRange.length == 0 ? nil : (editor.text as NSString).substring(with: editor.selectedRange) }
+		var documentInputMode: UITextInputMode? { nil }
+		var hasText: Bool { editor.hasText }
+		var emptyMarkedCalls = 0
+		var unmarkCalls = 0
+		func insertText(_ text: String) { editor.insertText(text) }
+		func deleteBackward() { editor.deleteBackward() }
+		func adjustTextPosition(byCharacterOffset offset: Int) { editor.selectedRange.location += offset }
+		func setMarkedText(_ markedText: String, selectedRange: NSRange) {
+			if markedText.isEmpty { emptyMarkedCalls += 1 }
+			editor.setMarkedText(markedText, selectedRange: selectedRange)
+		}
+		func unmarkText() { unmarkCalls += 1; editor.unmarkText() }
+	}
+
+	func testUIKitReplacementAndCancellationKeepSurroundingTextAndCaret() {
+		let document = UIKitDocument()
+		let composition = KeyboardComposition()
+		document.editor.text = "前😀后"
+		document.editor.selectedRange = NSRange(location: 3, length: 0)
+		composition.update(code: "i", commit: "", proxy: document)
+		composition.update(code: "imde", commit: "", proxy: document)
+		composition.update(code: "", commit: "没有", proxy: document)
+		XCTAssertEqual(document.editor.text, "前😀没有后")
+		XCTAssertEqual(document.editor.selectedRange, NSRange(location: 5, length: 0))
+		XCTAssertNil(document.editor.markedTextRange)
+		composition.update(code: "i", commit: "", proxy: document)
+		composition.update(code: "", commit: "", proxy: document)
+		XCTAssertEqual(document.editor.text, "前😀没有后")
+		XCTAssertEqual(document.editor.selectedRange, NSRange(location: 5, length: 0))
+		XCTAssertNil(document.editor.markedTextRange)
+		composition.update(code: "hello", commit: "", proxy: document)
+		composition.update(code: "", commit: "hello", proxy: document)
+		XCTAssertEqual(document.editor.text, "前😀没有hello后")
+		XCTAssertEqual(document.editor.selectedRange, NSRange(location: 10, length: 0))
+		XCTAssertEqual(document.emptyMarkedCalls, 1, "只有取消编码才清空预编辑")
+		XCTAssertEqual(document.unmarkCalls, 3)
+	}
+
 	func testTypingReplacementAndReturn() {
 		let document = CompositionDocument()
 		let composition = KeyboardComposition()

@@ -1,6 +1,25 @@
 import XCTest
 
 final class KeyboardWindowTests: XCTestCase {
+	func testCompositionCommitAcrossKeyboardSwitches() {
+		continueAfterFailure = false
+		let app = XCUIApplication()
+		app.launch()
+		let field = app.descendants(matching: .any).matching(identifier: "keyboard-test-input").firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 10))
+		field.tap()
+		if !app.otherElements["taosu-keyboard"].waitForExistence(timeout: 2) { selectTaosu(in: app) }
+		for cycle in 1...3 {
+			for letter in "imde" { app.buttons[String(letter)].tap() }
+			app.buttons["taosu-space"].tap()
+			XCTAssertTrue(app.buttons["原码"].waitForNonExistence(timeout: 3))
+			XCTAssertEqual(field.value as? String, String(repeating: "没有", count: cycle))
+			globe(in: app).tap()
+			selectTaosu(in: app)
+		}
+		capture("切换键盘后连续选词上屏", app: app)
+	}
+
 	private func globe(in app: XCUIApplication) -> XCUIElement {
 		app.buttons.matching(NSPredicate(format: "label MATCHES[c] %@", "Next keyboard|下一个键盘|下一键盘|切换系统键盘")).firstMatch
 	}

@@ -400,15 +400,15 @@ final class KeyboardComposition {
 	func update(code: String, commit: String, proxy: UITextDocumentProxy) {
 		if !commit.isEmpty {
 			if hasMarkedText {
-				// Some hosts (e.g. Flutter text fields) do not replace the marked
-				// range when insertText is called directly, and unmarkText after
-				// marking the commit can drop the first commit. Clear the preedit,
-				// then insert the committed text explicitly.
-				proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+				// Replace the existing preedit before confirming it. Clearing it
+				// and inserting separately lets asynchronous host updates restore
+				// the old code or overwrite the candidate and caret position.
+				proxy.setMarkedText(commit, selectedRange: NSRange(location: commit.utf16.count, length: 0))
 				proxy.unmarkText()
 				hasMarkedText = false
+			} else {
+				proxy.insertText(commit)
 			}
-			proxy.insertText(commit)
 		}
 		if !code.isEmpty {
 			proxy.setMarkedText(code, selectedRange: NSRange(location: code.utf16.count, length: 0))
