@@ -604,13 +604,13 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		[
 			Array("【】｛｝#%^*+=").map { String($0) },
 			Array("_—\\｜～《》$&·").map { String($0) },
-			["…", "，", "^_^", "？", "！", "'"]
+			["…", "，", "、", "？", "！", "'"]
 		]
 	]
 	private static let englishNumberPage = [
 		Array("1234567890").map { String($0) },
 		Array("-/:;()$&@\"").map { String($0) },
-		Array(".,/?!'").map { String($0) }
+		Array(".,`?!'").map { String($0) }
 	]
 	private var globe: KeyboardKey!
 	private var layoutButton: KeyboardKey!
@@ -769,11 +769,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 						self.symbols = false
 						self.extraSymbols = false
 					}
-					// The engine's literal action takes one character; the kaomoji
-					// key commits its "^_^" glyph one character at a time.
-					for character in value {
-						self.perform("literal", text: String(character))
-					}
+					self.perform("literal", text: value)
 				}
 			})
 		}
@@ -1343,6 +1339,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			return Self.englishNumberPage[row][index]
 		}
 		let value = Self.symbolPages[extraSymbols ? 1 : 0][row][index]
+		if englishMode && row == 2 && index == 2 { return "`" }
 		return englishMode ? Self.unicodeSymbolValue(for: value) : value
 	}
 
@@ -1613,7 +1610,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				key.setTitle(unicodeMode ? Self.unicodeSymbolValue(for: value) : value, for: .normal)
 				// Match the system Wubi accessibility naming for special keys.
 				if value == "&" { key.accessibilityIdentifier = "“与”符号" }
-				else if value == "^_^" { key.accessibilityIdentifier = "颜文字" }
 				else { key.accessibilityIdentifier = nil }
 			}
 		}

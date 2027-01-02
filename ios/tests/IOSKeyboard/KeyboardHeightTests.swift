@@ -302,6 +302,8 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(shift.accessibilityValue, "已锁定")
 		try tap("123")
 		let quote = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "\"" })
+		XCTAssertEqual(keys.filter { !$0.isHidden && $0.currentTitle == "/" }.count, 1)
+		XCTAssertEqual(keys.filter { !$0.isHidden && $0.currentTitle == "`" }.count, 1)
 		XCTAssertEqual(keys.filter { !$0.isHidden && $0.currentTitle == "\"" }.count, 1)
 		let at = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "@" })
 		let ampersand = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "&" })
@@ -325,6 +327,8 @@ final class KeyboardHeightTests: XCTestCase {
 		try tap("#+=")
 		XCTAssertFalse(english.isHidden)
 		XCTAssertFalse(english.isEnabled)
+		XCTAssertEqual(keys.filter { !$0.isHidden && $0.currentTitle == "`" }.count, 1)
+		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "^_^" })
 		XCTAssertFalse(keys.filter { !$0.isHidden && $0 !== english }.compactMap(\.currentTitle).filter { $0 != "英语" }.contains { $0.unicodeScalars.contains { !$0.isASCII } })
 		try tap("[")
 		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "[" })
@@ -495,7 +499,7 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(KeyboardViewController.symbolPages[0].map { $0.joined() },
 			["1234567890", "-/：；（）¥@“”", "。，、？！."])
 		XCTAssertEqual(KeyboardViewController.symbolPages[1].map { $0.joined() },
-			["【】｛｝#%^*+=", "_—\\｜～《》$&·", "…，^_^？！'"])
+			["【】｛｝#%^*+=", "_—\\｜～《》$&·", "…，、？！'"])
 		XCTAssertEqual(KeyboardViewController.symbolPages.map { $0.map(\.count) }, [[10, 10, 6], [10, 10, 6]])
 		// Full-width punctuation maps to ASCII for Unicode search queries.
 		let ascii = ["：": ":", "；": ";", "（": "(", "）": ")", "¥": "$", "“": "\"", "”": "\"",
@@ -505,7 +509,6 @@ final class KeyboardHeightTests: XCTestCase {
 			XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: symbol), expected, symbol)
 		}
 		XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: "&"), "&")
-		XCTAssertEqual(KeyboardViewController.unicodeSymbolValue(for: "^_^"), "^_^")
 
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()
@@ -562,14 +565,14 @@ final class KeyboardHeightTests: XCTestCase {
 		let symbols = visibleTitles()
 		for title in ["【", "】", "｛", "｝", "#", "%", "^", "*", "+", "=",
 			"_", "—", "\\", "｜", "～", "《", "》", "$", "&", "·",
-			"…", "，", "^_^", "？", "！", "'", "123"] {
+			"…", "，", "、", "？", "！", "'", "123"] {
 			XCTAssertTrue(symbols.contains(title), "符号页缺少 \(title)")
 		}
 		for title in ["[", "]", "{", "}", "|", "~", "<", ">", "€", "£", "1"] {
 			XCTAssertFalse(symbols.contains(title), "符号页不应出现 \(title)")
 		}
-		let kaomoji = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "^_^" })
-		XCTAssertEqual(kaomoji.accessibilityIdentifier, "颜文字")
+		XCTAssertFalse(symbols.contains("^_^"))
+		XCTAssertFalse(keys.contains { !$0.isHidden && $0.accessibilityIdentifier == "颜文字" })
 		let amp = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "&" })
 		XCTAssertEqual(amp.accessibilityIdentifier, "“与”符号")
 
@@ -578,8 +581,8 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertTrue(visibleTitles().contains("q"), "输入符号后应回到五笔编码键盘")
 		try tap("123")
 		try tap("#+=")
-		try tap("^_^")
-		XCTAssertEqual(controller.document.committed, "【^_^")
+		try tap("、")
+		XCTAssertEqual(controller.document.committed, "【、")
 		XCTAssertTrue(visibleTitles().contains("q"))
 	}
 
