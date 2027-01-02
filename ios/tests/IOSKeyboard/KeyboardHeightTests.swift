@@ -701,11 +701,72 @@ final class KeyboardHeightTests: XCTestCase {
 			root.layoutIfNeeded()
 			let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
 			let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" } as? UICollectionView)
-			XCTAssertEqual(height.constant, initialHeight)
+			XCTAssertEqual(height.constant, 273)
 			let layout = try XCTUnwrap(strip.collectionViewLayout as? UICollectionViewFlowLayout)
 			XCTAssertEqual(strip.frame.minY, 0)
-			XCTAssertEqual(strip.frame.height, initialHeight == 273 ? 46 : 38)
-			XCTAssertEqual(layout.sectionInset.top, initialHeight == 273 ? 8 : 0)
+			XCTAssertEqual(strip.frame.height, 46)
+			XCTAssertEqual(layout.sectionInset.top, 8)
+		}
+	}
+
+	func testTopInsetIsFixedForEveryPresentation() throws {
+		guard #available(iOS 26.0, *),
+			KeyboardViewController.hasSystemFooter(idiom: UIDevice.current.userInterfaceIdiom, screenSize: UIScreen.main.bounds.size)
+		else { throw XCTSkip("Requires a phone with the system keyboard footer") }
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let controller = TestKeyboard()
+		let root = controller.view!
+		let height = try XCTUnwrap(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" })
+		let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+		let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" } as? UICollectionView)
+		let layout = try XCTUnwrap(strip.collectionViewLayout as? UICollectionViewFlowLayout)
+		// Keep the same controller and document across dismissal. Host height
+		// changes must never remove the candidate padding or shorten our request.
+		for allocated: CGFloat in [256, 273, 273, 256, 273] {
+			controller.beginAppearanceTransition(true, animated: false)
+			XCTAssertEqual(height.constant, KeyboardViewController.totalHeight(width: root.bounds.width, showsGlobe: false))
+			root.frame = CGRect(x: 0, y: 0, width: 440, height: allocated)
+			controller.endAppearanceTransition()
+			root.layoutIfNeeded()
+			XCTAssertEqual(height.constant, 273)
+			XCTAssertEqual(layout.sectionInset.top, 8)
+			XCTAssertEqual(strip.frame.height - layout.sectionInset.top - layout.sectionInset.bottom, 30)
+			controller.beginAppearanceTransition(false, animated: false)
+			controller.endAppearanceTransition()
+		}
+	}
+
+	func testTopInsetIsFixedAcrossControllersForTheSameDocument() throws {
+		guard #available(iOS 26.0, *),
+			KeyboardViewController.hasSystemFooter(idiom: UIDevice.current.userInterfaceIdiom, screenSize: UIScreen.main.bounds.size)
+		else { throw XCTSkip("Requires a phone with the system keyboard footer") }
+		final class TestKeyboard: KeyboardViewController {
+			let document: CompositionDocument
+			init(document: CompositionDocument) {
+				self.document = document
+				super.init(nibName: nil, bundle: nil)
+			}
+			required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		let document = CompositionDocument()
+		for _ in 0..<3 {
+			let controller = TestKeyboard(document: document)
+			let root = controller.view!
+			controller.beginAppearanceTransition(true, animated: false)
+			root.frame = CGRect(x: 0, y: 0, width: 440, height: 273)
+			controller.endAppearanceTransition()
+			root.layoutIfNeeded()
+			XCTAssertEqual(root.constraints.first { $0.identifier == "TaosuKeyboardContentHeight" }?.constant, 273)
+			let content = try XCTUnwrap(root.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+			let strip = try XCTUnwrap(content.subviews.first { $0.accessibilityIdentifier == "taosu-candidates" } as? UICollectionView)
+			let layout = try XCTUnwrap(strip.collectionViewLayout as? UICollectionViewFlowLayout)
+			XCTAssertEqual(layout.sectionInset.top, 8)
+			controller.beginAppearanceTransition(false, animated: false)
+			controller.endAppearanceTransition()
 		}
 	}
 

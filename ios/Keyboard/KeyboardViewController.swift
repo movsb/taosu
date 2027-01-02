@@ -634,11 +634,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var tonePopup: TonePopupView?
 	private weak var toneKey: KeyboardKey?
 	private var heightConstraint: NSLayoutConstraint?
-	private static var lastDocumentIdentifier: UUID?
-	private var compensated = false
-	private var resolvedMode = false
-	private var appeared = false
-	private var measuredHeight: [Int] = []
 	private var updatingText = false
 
 	// Keys along the left/right screen edges otherwise wait for the system
@@ -670,7 +665,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		view = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
 		view.accessibilityIdentifier = "taosu-keyboard"
 		let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
-		view.frame.size = CGSize(width: width, height: Self.totalHeight(width: width, showsGlobe: showsGlobeKey, compensated: compensated))
+		view.frame.size = CGSize(width: width, height: Self.totalHeight(width: width, showsGlobe: showsGlobeKey))
 		updateHeight()
 	}
 
@@ -858,10 +853,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		} else {
 			x = 0
 		}
-		// Every row uses the same height. Rows 1-2 sit just above the key; on
-		// the top row the bar starts at y = 0 in compensated hosts (where the
-		// extension view is 17pt shorter) and stays inside view.bounds without
-		// clipping or covering the key glyphs.
+		// Every row uses the same height. Keep the popup inside view.bounds
+		// even when the host temporarily allocates less height than requested.
 		let y = max(0, keyMinY - height - TonePopupView.keyGap)
 		return CGRect(x: x, y: y, width: width, height: height)
 	}
@@ -1094,33 +1087,25 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		return landscape ? 194 : 261
 	}
 
-	// On iOS 26/27 the host normally leaves the 17pt band above the candidates
-	// to the extension, but after an input-mode switch it adds another host-owned
-	// 17pt band outside the extension. When that happens the extension drops its
-	// own 17pt inset and height so the total keyboard height stays 328pt and the
-	// candidate strip stays in the same screen position.
+	// Always request the full content height. Some hosts add a separate 17pt
+	// band, but guessing that state can erase our own candidate padding.
 	static func topInset(width: CGFloat, showsGlobe: Bool) -> CGFloat {
 		guard #available(iOS 26.0, *), width <= 600, !showsGlobe else { return 0 }
 		return 17
 	}
 
-	static func totalHeight(width: CGFloat, showsGlobe: Bool, compensated: Bool = false) -> CGFloat {
-		contentHeight(width: width, showsGlobe: showsGlobe) + (compensated ? 0 : topInset(width: width, showsGlobe: showsGlobe))
+	static func totalHeight(width: CGFloat, showsGlobe: Bool) -> CGFloat {
+		contentHeight(width: width, showsGlobe: showsGlobe) + topInset(width: width, showsGlobe: showsGlobe)
 	}
 
-	private var canCompensate: Bool {
+	private var usesModernPhoneLayout: Bool {
 		if #available(iOS 26.0, *), view.bounds.width <= 600, !showsGlobeKey { return true }
 		return false
 	}
 
-	private var effectiveTopInset: CGFloat {
-		guard !compensated else { return 0 }
-		return Self.topInset(width: view.bounds.width, showsGlobe: showsGlobeKey)
-	}
-
 	private func updateHeight() {
 		let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
-		let height = Self.totalHeight(width: width, showsGlobe: showsGlobeKey, compensated: compensated) + phraseHeight
+		let height = Self.totalHeight(width: width, showsGlobe: showsGlobeKey) + phraseHeight
 		if let heightConstraint {
 			if heightConstraint.constant != height { heightConstraint.constant = height }
 		} else {
@@ -1129,29 +1114,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			constraint.isActive = true
 			heightConstraint = constraint
 		}
-	}
-
-	// Start each host at full height. A cached shorter frame belongs to this
-	// host, whereas a process-wide flag can leak across apps and text fields.
-	private func resolveHostModeIfNeeded() {
-		guard !resolvedMode, canCompensate else { return }
-		let height = view.bounds.height
-		if measuredHeight.count < 10 { measuredHeight.append(Int(height)) }
-		guard appeared else { return }
-		let width = view.bounds.width
-		let compact = Self.contentHeight(width: width, showsGlobe: false)
-		if abs(height - 216) < 0.5 {
-			compensated = false
-		} else if abs(height - (compact - 10)) < 0.5 || abs(height - compact) < 0.5 {
-			compensated = true
-		} else if let requested = heightConstraint?.constant, abs(height - requested) < 0.5 {
-			compensated = Self.lastDocumentIdentifier == textDocumentProxy.documentIdentifier
-		} else {
-			return
-		}
-		resolvedMode = true
-		Self.lastDocumentIdentifier = textDocumentProxy.documentIdentifier
-		updateHeight()
 	}
 
 	override func viewWillAppear(_ animated: Bool) {
@@ -1175,9 +1137,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
-		// The proxy may not have a document identifier during initial layout.
-		appeared = true
-		resolveHostModeIfNeeded()
 		view.setNeedsLayout()
 		contentView.isOpaque = false
 		contentView.backgroundColor = .clear
@@ -1222,10 +1181,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
-		resolveHostModeIfNeeded()
 		let width = view.bounds.width
 		let landscape = width > 600
-		let topInset = effectiveTopInset
 		let margin: CGFloat = 6
 		let gap: CGFloat = landscape ? 7 : 6
 		let modern: Bool
@@ -1235,10 +1192,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let header: CGFloat
 		let phraseTop: CGFloat
 		let candidateBottomGap: CGFloat
-		if canCompensate {
-			phraseTop = compensated ? 0 : 8
+		if usesModernPhoneLayout {
+			phraseTop = 8
 			candidateBottomGap = 8
-			header = (compensated ? 38 : 46) + phraseHeight
+			header = 46 + phraseHeight
 		} else {
 			header = (landscape ? 32 : modern ? 36 : 46) + phraseHeight
 			phraseTop = candidateMargin
@@ -1381,8 +1338,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 
 	private func perform(_ action: String, key: MobileEngine.Key = .other, text: String = "", index: Int? = nil) {
-		let mode = resolvedMode ? (compensated ? "comp" : "norm") : "pend"
-		view.accessibilityValue = "mode=\(mode) initial=\(measuredHeight) h=\(Int(view.bounds.height)) doc=\(textDocumentProxy.documentIdentifier)"
+		view.accessibilityValue = "h=\(Int(view.bounds.height))"
 		let wasUnicode = engine.view.unicode
 		let wasPinyin = engine.view.pinyin
 		let now = ProcessInfo.processInfo.systemUptime
@@ -1705,7 +1661,6 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
-		appeared = false
 		TaosuSync(nil, nil)
 		deleteButton?.isLongPressed = false
 		stopDeleting()
