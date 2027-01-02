@@ -590,6 +590,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var unicodeLoading = false
 	private var unicodeTask: Task<Void, Never>?
 	private let spaceHint = UILabel()
+	private var keyboardNameTimer: Timer?
 	private var letterRows: [[KeyboardKey]] = []
 	private var symbolRows: [[KeyboardKey]] = []
 	// Two symbol pages matching the system Wubi keyboard, including its
@@ -606,6 +607,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			["…", "，", "^_^", "？", "！", "'"]
 		]
 	]
+	private static let englishNumberPage = [
+		Array("1234567890").map { String($0) },
+		Array("-/:;()$&@\"").map { String($0) },
+		Array(".,/?!'").map { String($0) }
+	]
 	private var globe: KeyboardKey!
 	private var layoutButton: KeyboardKey!
 	private var emojiButton: KeyboardKey!
@@ -614,6 +620,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	private var symbolPageButton: KeyboardKey!
 	private var deleteButton: KeyboardKey!
 	private var spaceButton: KeyboardKey!
+	private var englishButton: KeyboardKey!
+	private var englishMode = false
 	private var returnButton: KeyboardKey!
 	private enum ShiftState { case off, once, locked }
 	private var shift = ShiftState.off
@@ -726,7 +734,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 						}
 						return
 					}
-					self.perform("key", key: .text, text: value)
+					if self.englishMode && !self.symbols && !self.engine.view.unicode {
+						self.textDocumentProxy.insertText(value)
+					} else {
+						self.perform("key", key: .text, text: value)
+					}
 				}
 				if let options = Self.toneOptions[character] {
 					key.toneOptions = options
@@ -751,8 +763,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 						}
 						return
 					}
-					// Like the system Wubi keyboard, symbols return to letters but digits stay.
-					if !value.allSatisfy({ $0.isNumber }) {
+					// Wubi returns to letters after punctuation; English keeps the current symbol page.
+					if !self.englishMode && !value.allSatisfy({ $0.isNumber }) {
 						self.resetShift()
 						self.symbols = false
 						self.extraSymbols = false
@@ -806,6 +818,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 		spaceButton = addKey("", size: 17) { [weak self] in self?.perform("key", key: .space) }
 		spaceButton.accessibilityIdentifier = "taosu-space"
+		spaceButton.accessibilityLabel = "空格"
 		let spaceDrag = UILongPressGestureRecognizer(target: self, action: #selector(handleSpaceCursorTracking(_:)))
 		spaceDrag.minimumPressDuration = 0.45
 		spaceDrag.allowableMovement = 20
@@ -816,6 +829,16 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		let cancelSpaceTap = UIPanGestureRecognizer(target: self, action: #selector(cancelSpaceTapAfterDrag(_:)))
 		cancelSpaceTap.cancelsTouchesInView = true
 		spaceButton.addGestureRecognizer(cancelSpaceTap)
+		englishButton = addKey("英", style: .function, size: 16) { [weak self] in
+			guard let self else { return }
+			if !self.englishMode && !self.engine.view.code.isEmpty {
+				self.perform("key", key: .enter)
+			}
+			self.englishMode.toggle()
+			self.resetShift()
+			self.render()
+		}
+		englishButton.sound = .modifier
 		returnButton = addKey("换行", style: .function, size: 17) { [weak self] in
 			guard let self else { return }
 			if self.engine.view.unicode {
@@ -1137,6 +1160,12 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
+		keyboardNameTimer?.invalidate()
+		spaceButton.setTitle("桃酥", for: .normal)
+		keyboardNameTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+			self?.spaceButton.setTitle("", for: .normal)
+			self?.keyboardNameTimer = nil
+		}
 		view.setNeedsLayout()
 		contentView.isOpaque = false
 		contentView.backgroundColor = .clear
@@ -1239,12 +1268,14 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		deleteButton.frame = CGRect(x: width - margin - functionWidth, y: thirdY, width: functionWidth, height: keyHeight)
 		let lastY = header + 3 * (keyHeight + rowGap)
 		let smallWidth = pitch * 1.15 - gap
-		let returnWidth = pitch * 2.4 - gap
-		layoutButton.frame = CGRect(x: margin, y: lastY, width: smallWidth, height: keyHeight)
+		let returnWidth = pitch * (englishButton.isHidden ? 2.4 : 1.6) - gap
+		layoutButton.frame = CGRect(x: margin, y: lastY, width: returnWidth, height: keyHeight)
 		returnButton.frame = CGRect(x: width - margin - returnWidth, y: lastY, width: returnWidth, height: keyHeight)
 		emojiButton.frame = CGRect(x: layoutButton.frame.maxX + gap, y: lastY, width: smallWidth, height: keyHeight)
 		let spaceX = emojiButton.frame.maxX + gap
-		spaceButton.frame = CGRect(x: spaceX, y: lastY, width: returnButton.frame.minX - gap - spaceX, height: keyHeight)
+		englishButton.frame = CGRect(x: returnButton.frame.minX - gap - smallWidth, y: lastY, width: smallWidth, height: keyHeight)
+		let spaceEnd = englishButton.isHidden ? returnButton.frame.minX : englishButton.frame.minX
+		spaceButton.frame = CGRect(x: spaceX, y: lastY, width: max(0, spaceEnd - gap - spaceX), height: keyHeight)
 		globe.frame = CGRect(x: 18, y: lastY + keyHeight + 4, width: 42, height: max(0, footer - 4))
 		globe.isHidden = !showsGlobeKey
 
@@ -1255,7 +1286,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		for key in letterRows.flatMap({ $0 }) + symbolRows.flatMap({ $0 }) {
 			key.capInsets = .zero
 		}
-		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton, savePhrase, globe] {
+		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, englishButton, returnButton, savePhrase, globe] {
 			key?.capInsets = .zero
 		}
 		func fillGaps(_ keys: [KeyboardKey], top: CGFloat, bottom: CGFloat) {
@@ -1278,7 +1309,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			fillGaps(activeRows[index], top: top, bottom: halfRowGap)
 		}
 		fillGaps([symbolPageButton] + activeRows[2] + [deleteButton], top: halfRowGap, bottom: halfRowGap)
-		fillGaps([layoutButton, emojiButton, spaceButton, returnButton], top: halfRowGap, bottom: 0)
+		fillGaps([layoutButton, emojiButton, spaceButton] + (englishButton.isHidden ? [] : [englishButton]) + [returnButton], top: halfRowGap, bottom: 0)
 		let spaceCap = spaceButton.bounds.inset(by: spaceButton.capInsets)
 		spaceHint.frame = CGRect(x: spaceCap.maxX - 20, y: spaceCap.maxY - 18, width: 15, height: 15)
 
@@ -1308,7 +1339,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 
 	private func symbolValue(row: Int, index: Int) -> String {
-		Self.symbolPages[extraSymbols ? 1 : 0][row][index]
+		if englishMode && !extraSymbols {
+			return Self.englishNumberPage[row][index]
+		}
+		let value = Self.symbolPages[extraSymbols ? 1 : 0][row][index]
+		return englishMode ? Self.unicodeSymbolValue(for: value) : value
 	}
 
 	static func unicodeSymbolValue(for value: String) -> String {
@@ -1371,11 +1406,15 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			case .space:
 				if doubleSpace {
 					textDocumentProxy.deleteBackward()
-					textDocumentProxy.insertText("。")
+					textDocumentProxy.insertText(englishMode ? "." : "。")
 					lastSpaceTap = 0
 				} else {
 					textDocumentProxy.insertText(" ")
 					lastSpaceTap = isIdleSpace && periodShortcutEnabled ? now : 0
+				}
+				if englishMode && symbols && !wasUnicode && !wasPinyin {
+					symbols = false
+					extraSymbols = false
 				}
 			case .enter:
 				textDocumentProxy.insertText("\n")
@@ -1458,6 +1497,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			if unicodeMode || pinyinMode || current.composing {
 				emojiMode = false
 			} else {
+				emojiPanel.setReturnMode(english: englishMode)
 				emojiPanel.isHidden = false
 				candidateBar.isHidden = true
 				errorLabel.isHidden = true
@@ -1466,7 +1506,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				for key in letterRows.flatMap({ $0 }) + symbolRows.flatMap({ $0 }) {
 					key.isHidden = true
 				}
-				for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton, savePhrase, globe] {
+				for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, englishButton, returnButton, savePhrase, globe] {
 					key?.isHidden = true
 				}
 				view.setNeedsLayout()
@@ -1474,7 +1514,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			}
 		}
 		emojiPanel.isHidden = true
-		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, returnButton] {
+		for key in [symbolPageButton, deleteButton, layoutButton, emojiButton, spaceButton, englishButton, returnButton] {
 			key?.isHidden = false
 		}
 		globe.isHidden = !showsGlobeKey
@@ -1490,7 +1530,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 		savePhrase.isHidden = !editingPhrase
 		savePhrase.isEnabled = current.canSave
 		returnButton.isEnabled = unicodeMode ? !unicodeResults.isEmpty : pinyinMode ? current.total > 0 : (!editingPhrase || current.canSave)
-		for button in [layoutButton, symbolPageButton, emojiButton] {
+		for button in [layoutButton, symbolPageButton, emojiButton, englishButton] {
 			button?.isEnabled = !editingPhrase && !pinyinMode
 		}
 		var message = current.error
@@ -1575,7 +1615,7 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 				else { key.accessibilityIdentifier = nil }
 			}
 		}
-		layoutButton.setTitle(symbols ? (unicodeMode ? "字母" : "五笔") : "123", for: .normal)
+		layoutButton.setTitle(symbols ? (unicodeMode ? "字母" : englishMode ? "英语" : "五笔") : "123", for: .normal)
 		emojiButton.icon("face.smiling", label: "表情符号")
 		emojiButton.accessibilityIdentifier = "taosu-emoji"
 		if symbols {
@@ -1591,8 +1631,11 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			symbolPageButton.accessibilityValue = shift == .locked ? "已锁定" : active ? "单次" : nil
 			symbolPageButton.isSelected = shift == .locked
 		}
+		englishButton.isEnabled = !editingPhrase && !pinyinMode && !unicodeMode
+		englishButton.setTitle(englishMode ? "五" : "英", for: .normal)
+		englishButton.isHidden = symbols || unicodeMode || pinyinMode || editingPhrase
 		spaceHint.isHidden = unicodeMode
-		spaceHint.text = pinyinMode ? "拼" : "五"
+		spaceHint.text = pinyinMode ? "拼" : englishMode ? "英" : "五"
 
 		let titles: [UIReturnKeyType: String] = [.go: "前往", .search: "搜索", .send: "发送", .done: "完成", .next: "下一项", .join: "加入"]
 		let returnTitle = active ? "原码" : titles[textDocumentProxy.returnKeyType ?? .default] ?? "换行"
@@ -1661,6 +1704,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 	}
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
+		keyboardNameTimer?.invalidate()
+		keyboardNameTimer = nil
+		spaceButton.setTitle("", for: .normal)
 		TaosuSync(nil, nil)
 		deleteButton?.isLongPressed = false
 		stopDeleting()
@@ -1866,6 +1912,11 @@ private final class EmojiKeyboardView: UIView, UIScrollViewDelegate, UICollectio
 	}
 
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+	func setReturnMode(english: Bool) {
+		returnKey.setTitle(english ? "英语" : "五笔", for: .normal)
+		returnKey.accessibilityLabel = english ? "返回英文" : "返回五笔"
+	}
 
 	func loadIfNeeded() {
 		guard !loaded else { return }
