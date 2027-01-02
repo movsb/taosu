@@ -77,6 +77,43 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertFalse(keys.contains { !$0.isHidden && $0.currentTitle == "保存" })
 	}
 
+	func testSpecialModesKeepDisabledEnglishKeyAndBottomRowWidths() throws {
+		for mode in ["unicode", "zp", "zm", "123", "#+="] {
+			let controller = KeyboardViewController()
+			controller.loadViewIfNeeded()
+			controller.view.frame = CGRect(x: 0, y: 0, width: 440, height: 328)
+			controller.viewWillLayoutSubviews()
+			let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+			let keys = content.subviews.compactMap { $0 as? UIButton }
+			let english = try XCTUnwrap(keys.first { $0.currentTitle == "英" })
+			let space = try XCTUnwrap(keys.first { $0.accessibilityIdentifier == "taosu-space" })
+			let returnKey = try XCTUnwrap(keys.first { $0.accessibilityLabel == "换行" })
+			let frames = [english, space, returnKey].map(\.frame)
+			if mode == "unicode" {
+				controller.beginUnicodeSearch()
+			} else if mode == "123" || mode == "#+=" {
+				let symbols = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "123" })
+				symbols.sendActions(for: .touchUpInside)
+				if mode == "#+=" {
+					let page = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "#+=" })
+					page.sendActions(for: .touchUpInside)
+				}
+			} else {
+				for letter in mode {
+					let key = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == String(letter) })
+					key.sendActions(for: .touchUpInside)
+				}
+			}
+			controller.viewWillLayoutSubviews()
+			XCTAssertFalse(english.isHidden, mode)
+			XCTAssertFalse(english.isEnabled, mode)
+			for (key, frame) in zip([english, space, returnKey], frames) {
+				XCTAssertEqual(key.frame.minX, frame.minX, accuracy: 0.01, mode)
+				XCTAssertEqual(key.frame.width, frame.width, accuracy: 0.01, mode)
+			}
+		}
+	}
+
 	func testTemporaryPinyinShowsAllCandidatesAndReturnsToWubi() throws {
 		final class TestKeyboard: KeyboardViewController {
 			let document = CompositionDocument()
@@ -278,13 +315,17 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertLessThan(at.frame.midX, quote.frame.midX)
 		XCTAssertEqual(keys.filter { !$0.isHidden && $0.currentTitle == "." }.count, 1)
 		XCTAssertLessThan(period.frame.midX, apostrophe.frame.midX)
-		XCTAssertFalse(keys.filter { !$0.isHidden }.compactMap(\.currentTitle).filter { $0 != "英语" }.contains { $0.unicodeScalars.contains { !$0.isASCII } })
+		let english = try XCTUnwrap(keys.first { !$0.isHidden && $0.currentTitle == "五" })
+		XCTAssertFalse(english.isEnabled)
+		XCTAssertFalse(keys.filter { !$0.isHidden && $0 !== english }.compactMap(\.currentTitle).filter { $0 != "英语" }.contains { $0.unicodeScalars.contains { !$0.isASCII } })
 		try tap("1")
 		try tap(".")
 		XCTAssertFalse(quote.isHidden)
 		XCTAssertTrue(keys.first { $0.currentTitle == "q" }?.isHidden == true)
 		try tap("#+=")
-		XCTAssertFalse(keys.filter { !$0.isHidden }.compactMap(\.currentTitle).filter { $0 != "英语" }.contains { $0.unicodeScalars.contains { !$0.isASCII } })
+		XCTAssertFalse(english.isHidden)
+		XCTAssertFalse(english.isEnabled)
+		XCTAssertFalse(keys.filter { !$0.isHidden && $0 !== english }.compactMap(\.currentTitle).filter { $0 != "英语" }.contains { $0.unicodeScalars.contains { !$0.isASCII } })
 		try tap("[")
 		XCTAssertNotNil(keys.first { !$0.isHidden && $0.currentTitle == "[" })
 		XCTAssertEqual(controller.document.committed, "helloAbCD1.[")

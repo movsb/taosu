@@ -1633,9 +1633,8 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 			symbolPageButton.accessibilityValue = shift == .locked ? "已锁定" : active ? "单次" : nil
 			symbolPageButton.isSelected = shift == .locked
 		}
-		englishButton.isEnabled = !editingPhrase && !pinyinMode && !unicodeMode
+		englishButton.isEnabled = !symbols && !editingPhrase && !pinyinMode && !unicodeMode
 		englishButton.setTitle(englishMode ? "五" : "英", for: .normal)
-		englishButton.isHidden = symbols || unicodeMode || pinyinMode || editingPhrase
 		spaceHint.isHidden = unicodeMode
 		spaceHint.text = pinyinMode ? "拼" : englishMode ? "英" : "五"
 
