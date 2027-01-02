@@ -17,6 +17,8 @@ open ios/Taosu.xcodeproj
 
 脚本使用 Go 标准工具生成 iPhone arm64 和arm64/x86_64 通用模拟器静态库，打包为本地的 `ios/Frameworks/TaosuCore.xcframework`；Xcode 工程 `ios/Taosu.xcodeproj`、共享的 Taosu scheme 和 `Info.plist` 直接保存在仓库中维护。无需下载词库或额外安装工程生成工具；第三方许可会随包附带，首次准备时如缺少许可缓存，脚本会下载并校验许可文本。Go 代码或内置词库修改后应重新执行脚本；生成的二进制不提交 Git。
 
+宿主 App 图标位于 `ios/App/Assets.xcassets/AppIcon.appiconset`，沿用 macOS 菜单图标的桃酥造型。修改绘制脚本后，在仓库根目录运行 `xcrun swift scripts/build/generate-ios-icon.swift` 重新生成 1024×1024 不透明 PNG；Xcode 会为 iPhone 和 iPad 生成所需尺寸。
+
 如果 Xcode 尚未成为默认开发目录，可指定：
 
 ```bash
