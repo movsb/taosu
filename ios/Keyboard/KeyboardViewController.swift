@@ -1409,8 +1409,10 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 					textDocumentProxy.insertText(englishMode ? "." : "。")
 					lastSpaceTap = 0
 				} else {
+					let previous = textDocumentProxy.documentContextBeforeInput?.last
+					let canStartShortcut = previous.map { !$0.isWhitespace && !$0.isPunctuation } ?? false
 					textDocumentProxy.insertText(" ")
-					lastSpaceTap = isIdleSpace && periodShortcutEnabled ? now : 0
+					lastSpaceTap = isIdleSpace && periodShortcutEnabled && canStartShortcut ? now : 0
 				}
 				if englishMode && symbols && !wasUnicode && !wasPinyin {
 					symbols = false

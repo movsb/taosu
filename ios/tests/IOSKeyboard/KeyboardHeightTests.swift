@@ -559,10 +559,33 @@ final class KeyboardHeightTests: XCTestCase {
 		XCTAssertEqual(controller.document.committed, "你好。")
 		space.sendActions(for: .touchUpInside)
 		XCTAssertEqual(controller.document.committed, "你好。 ")
+		for _ in 0..<5 { space.sendActions(for: .touchUpInside) }
+		XCTAssertEqual(controller.document.committed, "你好。      ")
+		controller.document.insertText("再见")
+		space.sendActions(for: .touchUpInside)
+		space.sendActions(for: .touchUpInside)
+		XCTAssertEqual(controller.document.committed, "你好。      再见。")
 		controller.periodShortcutEnabled = false
 		space.sendActions(for: .touchUpInside)
 		space.sendActions(for: .touchUpInside)
-		XCTAssertEqual(controller.document.committed, "你好。   ")
+		XCTAssertEqual(controller.document.committed, "你好。      再见。  ")
+	}
+
+	func testDoubleSpaceRequiresTextBeforeFirstSpace() throws {
+		final class TestKeyboard: KeyboardViewController {
+			let document = CompositionDocument()
+			override var textDocumentProxy: UITextDocumentProxy { document }
+		}
+		for prefix in ["", " ", "\n", "你好。", "Hello.", "你好，", "Hello!"] {
+			let controller = TestKeyboard()
+			controller.document.committed = prefix
+			controller.loadViewIfNeeded()
+			let content = try XCTUnwrap(controller.view.subviews.first { $0.accessibilityIdentifier == "taosu-keyboard-content" })
+			let keys = content.subviews.compactMap { $0 as? UIButton }
+			let space = try XCTUnwrap(keys.first { $0.subviews.contains { ($0 as? UILabel)?.text == "五" } })
+			for _ in 0..<4 { space.sendActions(for: .touchUpInside) }
+			XCTAssertEqual(controller.document.committed, prefix + "    ")
+		}
 	}
 
 	func testSpaceLongPressDragsCursorWithoutInsertingSpace() throws {
